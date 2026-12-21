@@ -2,7 +2,7 @@
 
 Aplikasi desktop lintas platform (*cross-platform*) sebagai antarmuka grafis (*GUI wrapper*) untuk [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), dibangun dengan **Rust** dan framework GUI **Iced**.
 
-> **Status Proyek:** **Fase 1 (MVP) Selesai** (*v0.1.0-dev*). Seluruh fitur inti (`FR-01`–`FR-07`) telah diimplementasikan di branch `dev`; tahap berikutnya adalah fitur **Fase 2 (Lanjutan)** sesuai [`docs/01_SRS.md`](docs/01_SRS.md).
+> **Status Proyek:** **v0.2-dev (MVP + Queue, History, Settings, & Redesign UI)** di branch `dev`. Lihat [`docs/01_SRS.md`](docs/01_SRS.md) untuk spesifikasi lengkap.
 
 ---
 
@@ -17,11 +17,13 @@ Aplikasi desktop lintas platform (*cross-platform*) sebagai antarmuka grafis (*G
 - [x] **Kontrol Proses** — Membatalkan unduhan dan menghentikan proses `yt-dlp`/`ffmpeg` secara bersih tanpa *orphan process*.
 - [x] **Deteksi & Update Dependensi** — Memeriksa ketersediaan `yt-dlp` dan `ffmpeg` (*managed* / *bundled* / `PATH`), menampilkan versi `yt-dlp`, dan tombol **Update yt-dlp** langsung dari GUI (mengunduh binary resmi GitHub Releases + membersihkan cache).
 
-### Fase 2 — Lanjutan (Roadmap)
-- [ ] **Antrean (Queue)** — Multi-URL dengan batas jumlah unduhan paralel yang dapat diatur.
-- [ ] **Playlist & Subtitle** — Memilih video tertentu dari *playlist*, serta unduh/embed subtitle dan *thumbnail*.
-- [ ] **Riwayat & Aksi Cepat** — Menyimpan riwayat unduhan dengan tombol buka file atau buka folder tujuan.
-- [ ] **Pengaturan Lanjutan** — Tema *Light/Dark*, folder default, batas kecepatan (*rate limit*), dan cek pembaruan otomatis berkala.
+### Fitur Aktif v0.2 (`FR-08`, `FR-10`, `FR-11` & Redesign UI)
+- [x] **Antrean (Queue)** — Multi-URL dengan batas jumlah unduhan paralel yang dapat diatur (1–5) dan panel *Active Queue*.
+- [x] **Riwayat & Aksi Cepat** — Menyimpan riwayat unduhan secara lokal (`history.json`) dengan tombol buka file atau buka folder tujuan.
+- [x] **Pengaturan & Tema** — Tema *Dark/Light*, folder default, batas unduhan paralel, batas kecepatan (*rate limit*), serta status *Install* / *Update* / *Up to date* untuk `yt-dlp`.
+
+### Roadmap Lanjutan
+- [ ] **Playlist & Subtitle (`FR-09`)** — Memilih video tertentu dari *playlist*, serta unduh/embed subtitle dan *thumbnail*.
 
 ---
 

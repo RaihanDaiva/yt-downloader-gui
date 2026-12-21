@@ -17,26 +17,28 @@ Baik `docs/01_SRS.md` maupun `AGENT.md` adalah **dokumen hidup** yang **wajib di
 ## 3. Ruang Lingkup & Prioritas Pengembangan
 Ikuti pembagian fase pada `docs/01_SRS.md`—selesaikan **Fase 1 (MVP)** terlebih dahulu kecuali diminta sebaliknya:
 
-- **Fase 1 — MVP (`FR-01`–`FR-07`):**
+- **Fase 1 — MVP (`FR-01`–`FR-07`) — Selesai:**
   1. Input & validasi URL video/playlist (`FR-01`).
   2. Fetch metadata via `yt-dlp --dump-json` (judul, durasi, channel, thumbnail, format/resolusi) (`FR-02`).
   3. Pemilihan format (Video+Audio: MP4/MKV; Audio: MP3/M4A/Opus) dan resolusi (360p–4K) (`FR-03`).
   4. Pemilihan folder tujuan dengan *native file picker* (`FR-04`).
   5. Unduhan asinkron dengan *progress bar*, persentase, kecepatan, ukuran file, dan ETA *real-time* (`FR-05`).
   6. Pembatalan (*cancel*) unduhan yang menghentikan proses `yt-dlp` secara bersih (`FR-06`).
-  7. Deteksi binary `yt-dlp` dan `ffmpeg` (*managed* app-data, *bundled*, atau `PATH`), tampilkan versi `yt-dlp`, peringatan jika tidak tersedia, serta tombol **Update yt-dlp** langsung dari GUI (`FR-07`).
+  7. Deteksi binary `yt-dlp` dan `ffmpeg` (*managed* app-data, *bundled*, atau `PATH`), tampilkan versi `yt-dlp`, status *Up to date* / *Install* / *Update* langsung dari GUI (`FR-07`).
   - Bahasa antarmuka GUI: **Bahasa Inggris**.
-- **Fase 2 — Lanjutan (`FR-08`–`FR-11`):**
-  - Antrean (*queue*) dengan batas unduhan paralel (`FR-08`).
-  - Seleksi item *playlist*, unduh/embed subtitle & thumbnail (`FR-09`).
-  - Riwayat unduhan & aksi cepat buka file/folder (`FR-10`).
-  - Pengaturan (tema Light/Dark, folder default, *rate limit*) & auto-update `yt-dlp` (`FR-11`).
+- **Aktif (v0.2 — `FR-08`, `FR-10`, `FR-11` + Redesign UI):**
+  - Antrean (*queue*) multi-URL dengan batas unduhan paralel yang dapat diatur (`FR-08`).
+  - Riwayat unduhan persisten (`history.json`) & aksi cepat buka file/folder (`FR-10`).
+  - Pengaturan tema (*Dark/Light*), folder default, batas paralel, *rate limit* (`-r`), dan manajemen `yt-dlp` (`FR-11`).
+  - Desain UI 3 zona (Sidebar + Top URL Bar + Split Download/Active Queue, *pill chips* resolusi/format, ikon SVG).
+- **Lanjutan (Ditunda):**
+  - Seleksi item *playlist* & unduh/embed subtitle (`FR-09`).
 
 ## 4. Arsitektur & Tech Stack
 - **Pola Arsitektur:** MVU (*Model–View–Update*) bawaan `iced` dengan *worker* asinkron.
 - **Bahasa:** Rust (edisi 2021/2024, kanal *stable*).
 - **Crate Utama:**
-  - `iced` (fitur `tokio`, `image`, `advanced` sesuai kebutuhan).
+  - `iced` (fitur `tokio`, `image`, `svg`).
   - `tokio` (`tokio::process::Command`, `tokio::io::BufReader` untuk streaming `stdout`/`stderr` per baris).
   - `serde` & `serde_json` (parsing output JSON `yt-dlp`, simpan konfigurasi & riwayat).
   - `rfd` (*native file dialog* pemilihan folder).
@@ -54,7 +56,7 @@ Setiap perubahan kode harus mematuhi batasan berikut:
 5. **Portabilitas Lintas Platform:** Gunakan `std::path::PathBuf` untuk path dan hindari ketergantungan pada perilaku khusus satu OS (target: Windows 10/11, Linux X11/Wayland, macOS 12+).
 
 ## 6. Struktur Proyek & Perintah Kerja
-Struktur saat ini (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_json` + `rfd` + `reqwest`, **Fase 1 MVP `FR-01`–`FR-07` selesai**):
+Struktur proyek (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_json` + `rfd` + `reqwest`):
 
 ```text
 .
@@ -65,13 +67,17 @@ Struktur saat ini (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_js
 ├── AGENT.md
 ├── docs/
 │   ├── 01_SRS.md
-│   └── 02_Panduan_Git_Workflow.md
+│   ├── 02_Panduan_Git_Workflow.md
+│   └── perubahan SRS/
 └── src/
-    ├── main.rs        # MVU Iced 0.14 (App, Message, update, view) + rfd folder picker
-    ├── deps.rs        # FR-07: Deteksi yt-dlp & ffmpeg (managed / bundled / PATH), cek versi, & updater GitHub Releases
+    ├── main.rs        # MVU Iced 0.14 (Sidebar, Download, Queue, History, Settings)
+    ├── deps.rs        # FR-07: Deteksi yt-dlp & ffmpeg, cek versi terbaru, & installer/updater
     ├── url.rs         # FR-01: Validasi URL & proteksi option injection
     ├── metadata.rs    # FR-02 & FR-03: Parser JSON yt-dlp, format/resolusi, args builder, thumbnail fetch
-    └── download.rs    # FR-05 & FR-06: Progress parser, stderr classifier, async download stream (kill_on_drop)
+    ├── download.rs    # FR-05 & FR-06: Progress parser, stderr classifier, async download stream (kill_on_drop)
+    ├── storage.rs     # FR-10 & FR-11: Persistensi settings.json & history.json, validasi rate limit, open file/folder
+    ├── theme.rs       # Palet warna (Dark charcoal + coral / Light) & styling komponen Iced
+    └── icons.rs       # Ikon SVG inline lintas platform
 ```
 
 Perintah verifikasi standar sebelum commit ke `dev`:

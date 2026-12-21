@@ -1,7 +1,7 @@
 # System Requirement Specification (SRS)
 **Nama Proyek:** YouTube Downloader Desktop (Rust + Iced + `yt-dlp`)  
-**Versi Dokumen:** 1.1  
-**Status:** Aktif (MVP Terimplementasi)  
+**Versi Dokumen:** 1.2  
+**Status:** Aktif (MVP + Redesign UI, Queue, History, Settings)  
 
 ---
 
@@ -23,10 +23,10 @@ Pengembangan fitur dibagi menjadi dua fase: **MVP (Fase 1)** untuk fungsionalita
 | **FR-05** | Eksekusi & Progress | Sistem menjalankan unduhan secara *asynchronous* dan menampilkan *progress bar*, persentase, kecepatan unduh, ukuran file, serta estimasi waktu (*ETA*) secara *real-time*. | MVP |
 | **FR-06** | Kontrol Proses | Pengguna dapat membatalkan (*cancel*) unduhan yang sedang berjalan dan menghentikan proses `yt-dlp` terkait secara bersih. | MVP |
 | **FR-07** | Deteksi & Update Dependensi | Sistem memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` saat aplikasi dibuka (prioritas: folder data aplikasi *managed*, *bundled*, lalu `PATH` sistem), menampilkan versi `yt-dlp` aktif, memberi peringatan jika tidak ditemukan, serta menyediakan tombol **Update yt-dlp** langsung dari GUI (unduh binary resmi GitHub Releases + bersihkan cache). | MVP |
-| **FR-08** | Antrean (Queue) | Pengguna dapat menambahkan banyak URL sekaligus ke dalam daftar antrean dengan batas jumlah unduhan paralel yang bisa diatur (misalnya maksimal 3 bersamaan). | Lanjutan |
+| **FR-08** | Antrean (Queue) | Pengguna dapat menambahkan banyak URL sekaligus ke dalam daftar antrean dengan batas jumlah unduhan paralel yang bisa diatur (misalnya 1–5 bersamaan, default 3), disertai panel *Active Queue* dan halaman *Queue*. | Aktif (v0.2) |
 | **FR-09** | Dukungan Playlist & Subtitle | Pengguna dapat memilih video tertentu dari *playlist* serta mengunduh atau menyematkan (*embed*) subtitle dan *thumbnail*. | Lanjutan |
-| **FR-10** | Riwayat & Aksi Cepat | Sistem menyimpan riwayat unduhan dan menyediakan tombol untuk langsung membuka file atau membuka folder tujuannya. | Lanjutan |
-| **FR-11** | Pengaturan Lanjutan | Pengguna dapat mengubah tema (*Light/Dark*), folder *default*, batas kecepatan (*rate limit*), serta pemeriksaan pembaruan `yt-dlp` otomatis berkala. | Lanjutan |
+| **FR-10** | Riwayat & Aksi Cepat | Sistem menyimpan riwayat unduhan secara lokal (`history.json`) dan menyediakan aksi cepat untuk langsung membuka file atau membuka folder tujuannya. | Aktif (v0.2) |
+| **FR-11** | Pengaturan & Update | Pengguna dapat mengubah tema (*Dark/Light*), folder *default*, batas unduhan paralel, batas kecepatan (*rate limit*), serta memantau/memasang/memperbarui binary `yt-dlp` langsung dari aplikasi. | Aktif (v0.2) |
 
 ---
 
@@ -52,7 +52,8 @@ Pengembangan fitur dibagi menjadi dua fase: **MVP (Fase 1)** untuk fungsionalita
 Aplikasi menggunakan pola arsitektur **MVU (Model–View–Update)** bawaan Iced yang terhubung dengan *worker* asinkron:
 
 * **Bahasa Pemrograman:** Rust (Edisi 2021 / 2024, kanal *stable*).
-* **GUI Framework:** `iced` (dengan fitur `tokio`, `image`, dan `advanced` sesuai kebutuhan).
+* **GUI Framework:** `iced` (dengan fitur `tokio`, `image`, dan `svg` untuk ikon vektor lintas platform).
+* **Antarmuka Pengguna (UI):** Berbahasa Inggris dengan tata letak 3 zona — Sidebar navigasi (`Download`, `Queue`, `History`, `Settings` + status `yt-dlp` di bagian bawah), bilah URL atas dengan tombol *Paste* & *Fetch*, serta ruang kerja *Download* 2 kolom (kartu pratinjau + *pill chips* resolusi/format/folder yang baru muncul setelah *Fetch*, bersanding dengan panel *Active Queue*). Tema *default* gelap (*dark charcoal* `#0E1117` + aksen *coral red* `#FF4B3E`) dengan opsi tema terang (*Light*).
 * **Async Runtime:** `tokio` (`tokio::process::Command` dan `tokio::io::BufReader` untuk membaca `stdout`/`stderr` baris demi baris).
 * **Parsing Data & Konfigurasi:** `serde` dan `serde_json` untuk mem-parsing output JSON dari `yt-dlp` serta menyimpan pengaturan/riwayat lokal.
 * **Utilitas Sistem:**
