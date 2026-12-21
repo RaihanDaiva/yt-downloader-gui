@@ -62,9 +62,15 @@ Struktur proyek (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_json
 .
 ├── Cargo.toml
 ├── Cargo.lock
+├── build.rs           # Menyematkan assets/icon.ico pada build Windows (winresource)
 ├── .gitignore
 ├── README.md
 ├── AGENT.md
+├── assets/
+│   ├── icon.svg               # Ikon vektor aplikasi (Linux AppImage / sumber aset)
+│   ├── icon.png               # Ikon 256x256 runtime window Iced (include_bytes!)
+│   ├── icon.ico               # Ikon multi-ukuran untuk Windows .exe
+│   └── yt-downloader.desktop  # Desktop entry standar Linux / AppImage
 ├── docs/
 │   ├── 01_SRS.md
 │   ├── 02_Panduan_Git_Workflow.md

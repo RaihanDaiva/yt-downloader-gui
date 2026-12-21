@@ -31,13 +31,32 @@ use iced::widget::{
     Space, button, column, container, image, progress_bar, responsive, row, scrollable, stack,
     text, text_input,
 };
-use iced::{Alignment, Color, ContentFit, Element, Length, Padding, Size, Task, Theme};
+use iced::{Alignment, Color, ContentFit, Element, Length, Padding, Size, Task, Theme, window};
 use std::path::PathBuf;
+
+const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
 const BOLD_FONT: Font = Font {
     weight: Weight::Semibold,
     ..Font::DEFAULT
 };
+
+fn load_window_icon() -> Option<window::Icon> {
+    window::icon::from_file_data(APP_ICON_PNG, None).ok()
+}
+
+fn window_settings() -> window::Settings {
+    window::Settings {
+        size: Size::new(1040.0, 680.0),
+        icon: load_window_icon(),
+        #[cfg(target_os = "linux")]
+        platform_specific: window::settings::PlatformSpecific {
+            application_id: "yt-downloader".to_string(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct LayoutMetrics {
@@ -101,7 +120,7 @@ fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title("YouTube Downloader")
         .theme(App::theme)
-        .window_size((1040.0, 680.0))
+        .window(window_settings())
         .run()
 }
 
@@ -2356,5 +2375,10 @@ mod tests {
         assert_eq!(fullscreen.content_max_width, 1240.0);
         assert!(fullscreen.thumb_width <= 620.0);
         assert!(((fullscreen.thumb_width / fullscreen.thumb_height) - (16.0 / 9.0)).abs() < 0.02);
+    }
+
+    #[test]
+    fn loads_embedded_window_icon() {
+        assert!(load_window_icon().is_some());
     }
 }
