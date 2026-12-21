@@ -1,4 +1,5 @@
 mod deps;
+mod url;
 
 use iced::widget::{center, text};
 use iced::{Element, Task};
