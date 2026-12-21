@@ -52,6 +52,28 @@ Setiap perubahan kode harus mematuhi batasan berikut:
 4. **Penanganan Error yang Jelas:** Tangkap `stderr` dari `yt-dlp`/`ffmpeg` (misalnya koneksi putus, video privat, *geo-blocked*, atau `yt-dlp` kadaluarsa) dan tampilkan pesan yang mudah dipahami pengguna.
 5. **Portabilitas Lintas Platform:** Gunakan `std::path::PathBuf` untuk path dan hindari ketergantungan pada perilaku khusus satu OS (target: Windows 10/11, Linux X11/Wayland, macOS 12+).
 
-## 6. Status Repositori Saat Ini
-- Repositori masih pada tahap awal (dokumen spesifikasi): baru terdapat `README.md`, `docs/01_SRS.md`, `docs/02_Panduan_Git_Workflow.md`, dan `AGENT.md`; proyek Rust (`Cargo.toml`, `src/`) belum diinisialisasi.
-- Setelah proyek diinisialisasi, tambahkan bagian **Struktur Proyek** dan **Perintah Build / Test / Lint** (`cargo check`, `cargo test`, `cargo clippy`, dll.) di file ini.
+## 6. Struktur Proyek & Perintah Kerja
+Struktur saat ini (kerangka awal Rust edisi `2024` + `iced 0.14` siap untuk implementasi MVP):
+
+```text
+.
+├── Cargo.toml
+├── Cargo.lock
+├── .gitignore
+├── README.md
+├── AGENT.md
+├── docs/
+│   ├── 01_SRS.md
+│   └── 02_Panduan_Git_Workflow.md
+└── src/
+    └── main.rs
+```
+
+Perintah verifikasi standar sebelum commit ke `dev`:
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo run
+```

@@ -1,0 +1,27 @@
+# Rust / Cargo build artifacts
+/target/
+**/*.rs.bk
+
+# External runtime binaries downloaded locally
+yt-dlp
+yt-dlp.exe
+ffmpeg
+ffmpeg.exe
+ffprobe
+ffprobe.exe
+
+# Test downloaded media & partial files
+*.mp4
+*.mkv
+*.webm
+*.mp3
+*.m4a
+*.opus
+*.part
+*.ytdl
+
+# Local config, logs, env, and OS files
+.env
+*.log
+.DS_Store
+Thumbs.db

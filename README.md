@@ -2,7 +2,7 @@
 
 Aplikasi desktop lintas platform (*cross-platform*) sebagai antarmuka grafis (*GUI wrapper*) untuk [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), dibangun dengan **Rust** dan framework GUI **Iced**.
 
-> **Status Proyek:** Tahap Awal / Spesifikasi (*Pre-alpha*). Dokumen kebutuhan ([`docs/01_SRS.md`](docs/01_SRS.md)) sudah tersedia, sementara implementasi proyek Rust (`Cargo.toml` dan kode sumber) sedang disiapkan.
+> **Status Proyek:** Tahap Persiapan Selesai (*Pre-alpha*). Kerangka proyek Rust + Iced (`Cargo.toml`, `src/main.rs`) dan dokumen spesifikasi ([`docs/01_SRS.md`](docs/01_SRS.md)) sudah siap; pengembangan fitur **Fase 1 (MVP)** siap dimulai.
 
 ---
 
@@ -55,12 +55,10 @@ Aplikasi menerapkan pola **MVU (*Model–View–Update*)** bawaan Iced dengan *w
 
 ## Memulai (Development)
 
-> Catatan: Perintah di bawah berlaku setelah proyek Cargo (`Cargo.toml`) diinisialisasi.
-
 ```bash
 # Clone repositori
-git clone <url-repositori>
-cd yt-downloader
+git clone https://github.com/RaihanDaiva/yt-downloader-gui.git
+cd yt-downloader-gui
 
 # Jalankan aplikasi dalam mode debug
 cargo run
@@ -68,7 +66,9 @@ cargo run
 # Build rilis
 cargo build --release
 
-# Jalankan pengujian
+# Cek format, lint, dan pengujian
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
