@@ -347,10 +347,13 @@ impl App {
                 Task::none()
             }
             Message::CancelPressed => {
+                let was_downloading = self.is_downloading();
                 self.active_job_id += 1;
                 self.active_task = None;
                 self.is_fetching = false;
-                self.download_state = DownloadState::Cancelled;
+                if was_downloading {
+                    self.download_state = DownloadState::Cancelled;
+                }
                 Task::none()
             }
         }
@@ -382,7 +385,9 @@ impl App {
 
         // Baris Input URL (FR-01)
         let fetch_btn = if self.is_fetching {
-            button(text("Mengambil...")).style(button::secondary)
+            button(text("Batalkan"))
+                .style(button::danger)
+                .on_press(Message::CancelPressed)
         } else {
             let b = button(text("Ambil Info")).style(button::primary);
             if self.is_downloading() {
@@ -721,5 +726,30 @@ mod tests {
             }),
         ));
         assert!(matches!(app.download_state, DownloadState::Cancelled));
+    }
+
+    #[test]
+    fn stale_metadata_fetched_is_ignored_and_cancel_stops_fetching_without_download_cancelled() {
+        let mut app = App::test_ready();
+        app.is_fetching = true;
+        app.active_job_id = 3;
+        app.download_state = DownloadState::Idle;
+
+        // Cancel during fetch should reset is_fetching without setting DownloadState::Cancelled
+        let _ = app.update(Message::CancelPressed);
+        assert!(!app.is_fetching);
+        assert!(matches!(app.download_state, DownloadState::Idle));
+
+        // Stale MetadataFetched from job 3 must be ignored
+        let fake_meta = VideoMetadata {
+            title: "Old".to_string(),
+            channel: "Ch".to_string(),
+            duration_secs: Some(10),
+            thumbnail_url: None,
+            available_resolutions: vec![Resolution::P720],
+            is_playlist_url: false,
+        };
+        let _ = app.update(Message::MetadataFetched(3, Ok(fake_meta)));
+        assert!(app.metadata.is_none());
     }
 }

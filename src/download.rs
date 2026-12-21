@@ -3,10 +3,77 @@ use iced::stream;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Stdio;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
 const MAX_STDERR_BYTES: usize = 64 * 1024;
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+#[cfg(unix)]
+const SIGKILL: i32 = 9;
+
+#[cfg(unix)]
+pub(crate) fn configure_process_group(cmd: &mut Command) {
+    cmd.process_group(0);
+}
+
+#[cfg(not(unix))]
+pub(crate) fn configure_process_group(_cmd: &mut Command) {
+    // shortcut: Windows grandchild ffmpeg cleanup relies on kill_on_drop; add Win32 Job Object when bundling Windows release
+}
+
+pub(crate) struct ProcessGroupGuard {
+    #[cfg(unix)]
+    pgid: Option<i32>,
+}
+
+impl ProcessGroupGuard {
+    #[cfg(unix)]
+    pub(crate) fn new(pid: u32) -> Self {
+        Self {
+            pgid: i32::try_from(pid).ok().filter(|&p| p > 0),
+        }
+    }
+
+    #[cfg(not(unix))]
+    pub(crate) fn new(_pid: u32) -> Self {
+        Self {}
+    }
+
+    pub(crate) fn disarm(&mut self) {
+        #[cfg(unix)]
+        {
+            self.pgid = None;
+        }
+    }
+}
+
+impl Drop for ProcessGroupGuard {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(pgid) = self.pgid {
+            // SAFETY: pgid is a positive process group ID created via process_group(0) for our child.
+            unsafe {
+                let _ = kill(-pgid, SIGKILL);
+            }
+        }
+    }
+}
+
+#[cfg(all(unix, test))]
+fn is_process_alive(pid: i32) -> bool {
+    if let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status"))
+        && status.lines().any(|l| l.starts_with("State:\tZ"))
+    {
+        return false;
+    }
+    // SAFETY: Signal 0 checks existence without delivering a signal.
+    unsafe { kill(pid, 0) == 0 }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DownloadProgress {
@@ -86,7 +153,8 @@ pub fn classify_stderr_error(stderr: &str) -> String {
         .lines()
         .rev()
         .map(str::trim)
-        .find(|l| l.starts_with("ERROR:") || !l.is_empty())
+        .find(|l| l.starts_with("ERROR:"))
+        .or_else(|| stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()))
         .unwrap_or("Terjadi kesalahan tidak dikenal.");
 
     let summary = if lower.contains("private video") {
@@ -98,6 +166,11 @@ pub fn classify_stderr_error(stderr: &str) -> String {
         "Video dibatasi wilayah (geo-blocked)."
     } else if lower.contains("ffmpeg") || lower.contains("ffprobe") {
         "Gagal memproses media karena ffmpeg/ffprobe tidak tersedia atau bermasalah."
+    } else if lower.contains("sign in to confirm")
+        || lower.contains("http error 403")
+        || lower.contains("unable to extract")
+    {
+        "Gagal mengekstrak video — coba perbarui yt-dlp ke versi terbaru."
     } else if lower.contains("temporary failure")
         || lower.contains("timed out")
         || lower.contains("unable to download")
@@ -105,11 +178,6 @@ pub fn classify_stderr_error(stderr: &str) -> String {
         || lower.contains("network is unreachable")
     {
         "Gagal terhubung ke server — periksa koneksi internet Anda."
-    } else if lower.contains("sign in to confirm")
-        || lower.contains("http error 403")
-        || lower.contains("unable to extract")
-    {
-        "Gagal mengekstrak video — coba perbarui yt-dlp ke versi terbaru."
     } else {
         "Unduhan gagal dijalankan oleh yt-dlp."
     };
@@ -157,17 +225,78 @@ pub fn format_eta(secs: Option<u64>) -> String {
     }
 }
 
+pub(crate) async fn read_tail_stderr<R: AsyncRead + Unpin>(
+    mut reader: R,
+    max_bytes: usize,
+) -> String {
+    let mut tail = Vec::new();
+    let mut chunk = [0u8; 4096];
+
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if n >= max_bytes {
+                    tail.clear();
+                    tail.extend_from_slice(&chunk[n - max_bytes..n]);
+                } else {
+                    let overflow = tail.len().saturating_add(n).saturating_sub(max_bytes);
+                    if overflow > 0 {
+                        tail.drain(..overflow);
+                    }
+                    tail.extend_from_slice(&chunk[..n]);
+                }
+            }
+        }
+    }
+
+    String::from_utf8_lossy(&tail).into_owned()
+}
+
+fn parse_stdout_line_event(line: &str) -> Option<DownloadEvent> {
+    if let Some(progress) = parse_progress_line(line) {
+        Some(DownloadEvent::Progress(progress))
+    } else if is_merging_line(line) {
+        Some(DownloadEvent::Merging)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+async fn collect_stdout_events<R: AsyncRead + Unpin>(reader: R) -> Vec<DownloadEvent> {
+    let mut buf_reader = BufReader::new(reader);
+    let mut raw_line = Vec::new();
+    let mut events = Vec::new();
+
+    loop {
+        raw_line.clear();
+        match buf_reader.read_until(b'\n', &mut raw_line).await {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                let line = String::from_utf8_lossy(&raw_line);
+                if let Some(ev) = parse_stdout_line_event(&line) {
+                    events.push(ev);
+                }
+            }
+        }
+    }
+
+    events
+}
+
 pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item = DownloadEvent> {
     stream::channel(
         64,
         move |mut output: iced::futures::channel::mpsc::Sender<DownloadEvent>| async move {
-            let mut child = match Command::new(yt_dlp)
-                .args(args)
+            let mut cmd = Command::new(yt_dlp);
+            cmd.args(args)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
-                .kill_on_drop(true)
-                .spawn()
-            {
+                .kill_on_drop(true);
+            configure_process_group(&mut cmd);
+
+            let mut child = match cmd.spawn() {
                 Ok(c) => c,
                 Err(e) => {
                     let _ = output
@@ -179,27 +308,34 @@ pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item
                 }
             };
 
+            let mut pgroup_guard = child.id().map(ProcessGroupGuard::new);
+
             let stderr_handle = child.stderr.take().map(|stderr| {
-                tokio::spawn(async move {
-                    let mut buf = Vec::new();
-                    let mut reader = stderr.take(MAX_STDERR_BYTES as u64);
-                    let _ = reader.read_to_end(&mut buf).await;
-                    String::from_utf8_lossy(&buf).into_owned()
-                })
+                tokio::spawn(async move { read_tail_stderr(stderr, MAX_STDERR_BYTES).await })
             });
 
             if let Some(stdout) = child.stdout.take() {
-                let mut lines = BufReader::new(stdout).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if let Some(progress) = parse_progress_line(&line) {
-                        let _ = output.send(DownloadEvent::Progress(progress)).await;
-                    } else if is_merging_line(&line) {
-                        let _ = output.send(DownloadEvent::Merging).await;
+                let mut reader = BufReader::new(stdout);
+                let mut raw_line = Vec::new();
+                loop {
+                    raw_line.clear();
+                    match reader.read_until(b'\n', &mut raw_line).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            let line = String::from_utf8_lossy(&raw_line);
+                            if let Some(ev) = parse_stdout_line_event(&line) {
+                                let _ = output.send(ev).await;
+                            }
+                        }
                     }
                 }
             }
 
             let status = child.wait().await;
+            if let Some(guard) = pgroup_guard.as_mut() {
+                guard.disarm();
+            }
+
             let stderr_text = match stderr_handle {
                 Some(handle) => handle.await.unwrap_or_default(),
                 None => String::new(),
@@ -283,5 +419,97 @@ mod tests {
         assert_eq!(format_speed(None), "--");
         assert_eq!(format_eta(Some(125)), "02:05");
         assert_eq!(format_eta(None), "--:--");
+    }
+
+    #[test]
+    fn parses_finished_zero_total_and_invalid_numeric_progress() {
+        let done = parse_progress_line("PROG|500|NA|NA|NA|NA|finished").unwrap();
+        assert!((done.percent - 100.0).abs() < 0.01);
+
+        let zero = parse_progress_line("PROG|0|0|0|-5.0|NaN|downloading").unwrap();
+        assert!(zero.total_bytes.is_none());
+        assert!((zero.percent - 0.0).abs() < 0.01);
+        assert!(zero.speed_bps.is_none());
+        assert!(zero.eta_secs.is_none());
+    }
+
+    #[test]
+    fn prioritizes_http_403_over_unable_to_download_and_picks_error_line() {
+        let stderr = "WARNING: something\nERROR: unable to download video data: HTTP Error 403: Forbidden\nPlease report this issue on https://yt-dlp.org\n";
+        let msg = classify_stderr_error(stderr);
+        assert!(
+            msg.to_lowercase().contains("perbarui yt-dlp"),
+            "expected yt-dlp update hint, got: {msg}"
+        );
+        assert!(
+            msg.contains("Detail: ERROR: unable to download video data: HTTP Error 403: Forbidden"),
+            "expected ERROR line as detail, got: {msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn drains_large_stderr_and_retains_tail_error_line() {
+        let mut payload = vec![b'x'; MAX_STDERR_BYTES + 4096];
+        payload.extend_from_slice(b"\nERROR: Private video\n");
+        let tail = read_tail_stderr(payload.as_slice(), MAX_STDERR_BYTES).await;
+        assert!(tail.len() <= MAX_STDERR_BYTES);
+        assert!(tail.contains("ERROR: Private video"));
+    }
+
+    #[tokio::test]
+    async fn handles_non_utf8_stdout_lines_without_stopping_progress() {
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"[Merger] Merging into \"bad_\xff\xfe_name.mp4\"\n");
+        raw.extend_from_slice(b"PROG|500|1000|NA|100|5|downloading\n");
+
+        let events = collect_stdout_events(raw.as_slice()).await;
+        assert!(matches!(events.first(), Some(DownloadEvent::Merging)));
+        assert!(
+            matches!(events.get(1), Some(DownloadEvent::Progress(p)) if (p.percent - 50.0).abs() < 0.1)
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dropping_process_group_guard_kills_grandchild_process() {
+        let marker = std::env::temp_dir().join(format!("yt_dl_pgroup_test_{}", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            &format!("sleep 30 & echo $! > {}; wait", marker.display()),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+        configure_process_group(&mut cmd);
+
+        let child = cmd.spawn().unwrap();
+        let pid = child.id().unwrap();
+        let guard = ProcessGroupGuard::new(pid);
+
+        // Wait briefly for grandchild PID to be written
+        let mut grandchild_pid = None;
+        for _ in 0..40 {
+            if let Ok(content) = std::fs::read_to_string(&marker)
+                && let Ok(p) = content.trim().parse::<i32>()
+            {
+                grandchild_pid = Some(p);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        let gpid = grandchild_pid.expect("grandchild pid should be recorded");
+
+        drop(guard);
+        drop(child);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+        assert!(
+            !is_process_alive(gpid),
+            "grandchild process {gpid} should be terminated when process group is dropped"
+        );
+        let _ = std::fs::remove_file(&marker);
     }
 }

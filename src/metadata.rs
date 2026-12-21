@@ -1,3 +1,4 @@
+use crate::download::{ProcessGroupGuard, configure_process_group};
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::fmt;
@@ -7,6 +8,8 @@ use std::time::Duration;
 use tokio::process::Command;
 
 pub const PROGRESS_TEMPLATE: &str = "download:PROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.status)s";
+const MAX_THUMBNAIL_BYTES: usize = 8 * 1024 * 1024;
+const METADATA_TIMEOUT_SECS: u64 = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoMetadata {
@@ -166,11 +169,13 @@ struct RawMetadata {
     #[serde(default)]
     thumbnail: Option<String>,
     #[serde(default)]
-    formats: Vec<RawFormat>,
+    formats: Option<Vec<RawFormat>>,
 }
 
 #[derive(Debug, Deserialize, Default)]
 struct RawFormat {
+    #[serde(default)]
+    width: Option<u32>,
     #[serde(default)]
     height: Option<u32>,
 }
@@ -206,8 +211,16 @@ pub fn parse_metadata_json(raw: &str, original_url: &str) -> Result<VideoMetadat
 
     let mut available_resolutions: Vec<Resolution> = parsed
         .formats
+        .unwrap_or_default()
         .into_iter()
-        .filter_map(|f| f.height.and_then(Resolution::from_height))
+        .filter_map(|f| {
+            let effective_side = match (f.width, f.height) {
+                (Some(w), Some(h)) if w > 0 && h > 0 => Some(w.min(h)),
+                (_, Some(h)) if h > 0 => Some(h),
+                _ => None,
+            };
+            effective_side.and_then(Resolution::from_height)
+        })
         .collect();
     available_resolutions.sort_unstable_by(|a, b| b.cmp(a));
     available_resolutions.dedup();
@@ -272,7 +285,12 @@ pub fn build_download_args(
         DownloadMode::VideoAudio => {
             let h = opts.resolution.height();
             args.push("-f".into());
-            args.push(format!("bv*[height<={h}]+ba/b[height<={h}]/b").into());
+            args.push(
+                format!(
+                    "bv*[height<={h}][width>=height]+ba/bv*[width<={h}][height>width]+ba/bv*[height<={h}]+ba/b[height<={h}]/b"
+                )
+                .into(),
+            );
             args.push("--merge-output-format".into());
             args.push(opts.video_container.as_arg().into());
         }
@@ -290,15 +308,45 @@ pub fn build_download_args(
     args
 }
 
+pub fn build_metadata_args(url: &str) -> Vec<String> {
+    vec![
+        "--dump-json".to_string(),
+        "--no-warnings".to_string(),
+        "--no-playlist".to_string(),
+        "--".to_string(),
+        url.to_string(),
+    ]
+}
+
 pub async fn fetch_metadata(yt_dlp: PathBuf, url: String) -> Result<VideoMetadata, String> {
-    let output = Command::new(yt_dlp)
-        .args(["--dump-json", "--no-warnings", "--no-playlist", "--", &url])
+    let args = build_metadata_args(&url);
+    let mut cmd = Command::new(yt_dlp);
+    cmd.args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .output()
-        .await
+        .kill_on_drop(true);
+    configure_process_group(&mut cmd);
+
+    let child = cmd
+        .spawn()
         .map_err(|e| format!("Gagal menjalankan yt-dlp: {e}"))?;
+    let mut pgroup_guard = child.id().map(ProcessGroupGuard::new);
+
+    let output = tokio::time::timeout(
+        Duration::from_secs(METADATA_TIMEOUT_SECS),
+        child.wait_with_output(),
+    )
+    .await
+    .map_err(|_| {
+        format!(
+            "Permintaan metadata melebihi batas waktu ({METADATA_TIMEOUT_SECS} detik) — periksa koneksi internet Anda."
+        )
+    })?
+    .map_err(|e| format!("Gagal menjalankan yt-dlp: {e}"))?;
+
+    if let Some(guard) = pgroup_guard.as_mut() {
+        guard.disarm();
+    }
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -314,16 +362,28 @@ pub async fn fetch_metadata(yt_dlp: PathBuf, url: String) -> Result<VideoMetadat
     parse_metadata_json(&stdout, &url)
 }
 
+fn exceeds_thumbnail_limit(content_length: Option<u64>) -> bool {
+    content_length.is_some_and(|len| len > MAX_THUMBNAIL_BYTES as u64)
+}
+
 pub async fn fetch_thumbnail(url: String) -> Option<Vec<u8>> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
         .ok()?;
-    let resp = client.get(url).send().await.ok()?;
-    if !resp.status().is_success() {
+    let mut resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success() || exceeds_thumbnail_limit(resp.content_length()) {
         return None;
     }
-    resp.bytes().await.ok().map(|b| b.to_vec())
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await.ok()? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_THUMBNAIL_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Some(bytes)
 }
 
 #[cfg(test)]
@@ -417,5 +477,65 @@ mod tests {
         assert!(audio_args.contains(&"-x".to_string()));
         assert!(audio_args.contains(&"--audio-format".to_string()));
         assert!(audio_args.contains(&"opus".to_string()));
+    }
+
+    #[test]
+    fn parses_null_formats_and_buckets_vertical_shorts_by_shorter_side() {
+        let null_formats = r#"{
+            "title": "Upcoming",
+            "formats": null
+        }"#;
+        let meta = parse_metadata_json(null_formats, "https://youtu.be/xyz").unwrap();
+        assert!(!meta.available_resolutions.is_empty());
+
+        let vertical_short = r#"{
+            "title": "Vertical Short",
+            "formats": [
+                {"width": 1080, "height": 1920},
+                {"width": 720, "height": 1280}
+            ]
+        }"#;
+        let short_meta =
+            parse_metadata_json(vertical_short, "https://youtube.com/shorts/abc").unwrap();
+        assert_eq!(
+            short_meta.available_resolutions,
+            vec![Resolution::P1080, Resolution::P720]
+        );
+
+        let opts = DownloadOptions {
+            mode: DownloadMode::VideoAudio,
+            video_container: VideoContainer::Mp4,
+            audio_format: AudioFormat::Mp3,
+            resolution: Resolution::P1080,
+            output_dir: PathBuf::from("/tmp"),
+        };
+        let args: Vec<String> = build_download_args("https://youtube.com/shorts/abc", &opts, None)
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+        let f_idx = args.iter().position(|s| s == "-f").unwrap();
+        assert!(
+            args[f_idx + 1].contains("width<=1080"),
+            "format selector should support vertical videos: {}",
+            args[f_idx + 1]
+        );
+    }
+
+    #[test]
+    fn builds_safe_metadata_fetch_args_with_no_playlist_and_separator() {
+        let args = build_metadata_args("https://youtube.com/watch?v=1&list=PL1");
+        assert!(args.contains(&"--dump-json".to_string()));
+        assert!(args.contains(&"--no-playlist".to_string()));
+        let sep_pos = args.iter().position(|s| s == "--").unwrap();
+        assert_eq!(args[sep_pos + 1], "https://youtube.com/watch?v=1&list=PL1");
+    }
+
+    #[test]
+    fn enforces_thumbnail_size_cap() {
+        assert!(exceeds_thumbnail_limit(Some(
+            MAX_THUMBNAIL_BYTES as u64 + 1
+        )));
+        assert!(!exceeds_thumbnail_limit(Some(1024)));
+        assert!(!exceeds_thumbnail_limit(None));
     }
 }

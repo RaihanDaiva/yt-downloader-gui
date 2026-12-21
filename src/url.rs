@@ -63,6 +63,7 @@ mod tests {
         assert!(validate_url("javascript:alert(1)").is_err());
         assert!(validate_url("https://").is_err());
         assert!(validate_url("https://youtube.com/watch?v=abc def").is_err());
+        assert!(validate_url("https://youtube.com/watch?v=a\n--exec").is_err());
         assert!(validate_url("https://localhost").is_err());
     }
 }
