@@ -1,4 +1,5 @@
 mod deps;
+mod download;
 mod metadata;
 mod url;
 
