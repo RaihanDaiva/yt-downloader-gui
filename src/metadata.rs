@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio::process::Command;
 
 pub const PROGRESS_TEMPLATE: &str = "download:PROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.status)s";
+pub const FINAL_PATH_PRINT: &str = "after_move:FINAL_PATH|%(filepath)s";
 const MAX_THUMBNAIL_BYTES: usize = 8 * 1024 * 1024;
 const METADATA_TIMEOUT_SECS: u64 = 30;
 
@@ -26,10 +27,6 @@ pub enum DownloadMode {
     #[default]
     VideoAudio,
     AudioOnly,
-}
-
-impl DownloadMode {
-    pub const ALL: &'static [Self] = &[Self::VideoAudio, Self::AudioOnly];
 }
 
 impl fmt::Display for DownloadMode {
@@ -121,6 +118,17 @@ impl Resolution {
         }
     }
 
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::P360 => "360p",
+            Self::P480 => "480p",
+            Self::P720 => "720p",
+            Self::P1080 => "1080p",
+            Self::P1440 => "2K",
+            Self::P2160 => "4K",
+        }
+    }
+
     fn from_height(h: u32) -> Option<Self> {
         match h {
             2160.. => Some(Self::P2160),
@@ -154,6 +162,7 @@ pub struct DownloadOptions {
     pub audio_format: AudioFormat,
     pub resolution: Resolution,
     pub output_dir: PathBuf,
+    pub rate_limit: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -272,9 +281,16 @@ pub fn build_download_args(
         "--no-playlist".into(),
         "--progress-template".into(),
         PROGRESS_TEMPLATE.into(),
+        "--print".into(),
+        FINAL_PATH_PRINT.into(),
         "-P".into(),
         opts.output_dir.as_os_str().to_os_string(),
     ];
+
+    if let Some(limit) = &opts.rate_limit {
+        args.push("-r".into());
+        args.push(limit.into());
+    }
 
     if let Some(ffmpeg) = ffmpeg_path {
         args.push("--ffmpeg-location".into());
@@ -447,6 +463,7 @@ mod tests {
             audio_format: AudioFormat::Mp3,
             resolution: Resolution::P1080,
             output_dir: PathBuf::from("/tmp/videos"),
+            rate_limit: Some("5M".to_string()),
         };
         let args = build_download_args(
             "https://youtu.be/abc",
@@ -459,6 +476,10 @@ mod tests {
             .collect();
         assert!(strs.contains(&"--newline".to_string()));
         assert!(strs.contains(&"--no-playlist".to_string()));
+        assert!(strs.contains(&"--print".to_string()));
+        assert!(strs.contains(&FINAL_PATH_PRINT.to_string()));
+        assert!(strs.contains(&"-r".to_string()));
+        assert!(strs.contains(&"5M".to_string()));
         assert!(strs.contains(&"--merge-output-format".to_string()));
         assert!(strs.contains(&"mp4".to_string()));
         assert!(strs.contains(&"--ffmpeg-location".to_string()));
@@ -509,6 +530,7 @@ mod tests {
             audio_format: AudioFormat::Mp3,
             resolution: Resolution::P1080,
             output_dir: PathBuf::from("/tmp"),
+            rate_limit: None,
         };
         let args: Vec<String> = build_download_args("https://youtube.com/shorts/abc", &opts, None)
             .iter()

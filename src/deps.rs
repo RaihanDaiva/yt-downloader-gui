@@ -84,12 +84,12 @@ pub fn find_binary(
     }
 }
 
-pub fn managed_bin_dir() -> Option<PathBuf> {
+pub fn app_data_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         env::var_os("LOCALAPPDATA")
             .or_else(|| env::var_os("APPDATA"))
-            .map(|dir| PathBuf::from(dir).join("yt-downloader").join("bin"))
+            .map(|dir| PathBuf::from(dir).join("yt-downloader"))
     }
     #[cfg(target_os = "macos")]
     {
@@ -98,22 +98,24 @@ pub fn managed_bin_dir() -> Option<PathBuf> {
                 .join("Library")
                 .join("Application Support")
                 .join("yt-downloader")
-                .join("bin")
         })
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         if let Some(xdg) = env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-            return Some(PathBuf::from(xdg).join("yt-downloader").join("bin"));
+            return Some(PathBuf::from(xdg).join("yt-downloader"));
         }
         env::var_os("HOME").map(|home| {
             PathBuf::from(home)
                 .join(".local")
                 .join("share")
                 .join("yt-downloader")
-                .join("bin")
         })
     }
+}
+
+pub fn managed_bin_dir() -> Option<PathBuf> {
+    app_data_dir().map(|d| d.join("bin"))
 }
 
 pub fn detect_dependencies() -> Dependencies {

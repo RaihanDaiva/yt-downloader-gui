@@ -88,7 +88,10 @@ pub struct DownloadProgress {
 pub enum DownloadEvent {
     Progress(DownloadProgress),
     Merging,
-    Completed,
+    Completed {
+        file_path: Option<PathBuf>,
+        file_size_bytes: Option<u64>,
+    },
     Failed(String),
 }
 
@@ -145,6 +148,15 @@ pub fn is_merging_line(line: &str) -> bool {
     trimmed.starts_with("[Merger]")
         || trimmed.starts_with("[ExtractAudio]")
         || trimmed.starts_with("[Fixup")
+}
+
+pub fn parse_final_path_line(line: &str) -> Option<PathBuf> {
+    let rest = line.trim().strip_prefix("FINAL_PATH|")?.trim();
+    if rest.is_empty() || rest.eq_ignore_ascii_case("NA") {
+        None
+    } else {
+        Some(PathBuf::from(rest))
+    }
 }
 
 pub fn classify_stderr_error(stderr: &str) -> String {
@@ -314,6 +326,9 @@ pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item
                 tokio::spawn(async move { read_tail_stderr(stderr, MAX_STDERR_BYTES).await })
             });
 
+            let mut final_path: Option<PathBuf> = None;
+            let mut last_downloaded: Option<u64> = None;
+
             if let Some(stdout) = child.stdout.take() {
                 let mut reader = BufReader::new(stdout);
                 let mut raw_line = Vec::new();
@@ -323,7 +338,12 @@ pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item
                         Ok(0) | Err(_) => break,
                         Ok(_) => {
                             let line = String::from_utf8_lossy(&raw_line);
-                            if let Some(ev) = parse_stdout_line_event(&line) {
+                            if let Some(path) = parse_final_path_line(&line) {
+                                final_path = Some(path);
+                            } else if let Some(ev) = parse_stdout_line_event(&line) {
+                                if let DownloadEvent::Progress(ref p) = ev {
+                                    last_downloaded = p.total_bytes.or(Some(p.downloaded_bytes));
+                                }
                                 let _ = output.send(ev).await;
                             }
                         }
@@ -343,7 +363,16 @@ pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item
 
             match status {
                 Ok(exit) if exit.success() => {
-                    let _ = output.send(DownloadEvent::Completed).await;
+                    let file_size_bytes = final_path
+                        .as_deref()
+                        .and_then(|p| std::fs::metadata(p).ok().map(|m| m.len()))
+                        .or(last_downloaded);
+                    let _ = output
+                        .send(DownloadEvent::Completed {
+                            file_path: final_path,
+                            file_size_bytes,
+                        })
+                        .await;
                 }
                 Ok(exit) => {
                     let msg = if stderr_text.trim().is_empty() {
@@ -467,6 +496,16 @@ mod tests {
         assert!(
             matches!(events.get(1), Some(DownloadEvent::Progress(p)) if (p.percent - 50.0).abs() < 0.1)
         );
+    }
+
+    #[test]
+    fn parses_final_path_line_output() {
+        assert_eq!(
+            parse_final_path_line("FINAL_PATH|/home/han/Downloads/video.mp4\n"),
+            Some(PathBuf::from("/home/han/Downloads/video.mp4"))
+        );
+        assert_eq!(parse_final_path_line("FINAL_PATH|NA"), None);
+        assert_eq!(parse_final_path_line("other line"), None);
     }
 
     #[cfg(unix)]
