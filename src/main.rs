@@ -3,7 +3,10 @@ mod download;
 mod metadata;
 mod url;
 
-use crate::deps::{Dependencies, detect_dependencies, get_yt_dlp_version, update_yt_dlp};
+use crate::deps::{
+    Dependencies, detect_dependencies, fetch_latest_yt_dlp_version, get_yt_dlp_version,
+    is_up_to_date, update_yt_dlp,
+};
 use crate::download::{
     DownloadEvent, DownloadProgress, classify_stderr_error, download_stream, format_bytes,
     format_eta, format_speed,
@@ -43,6 +46,7 @@ struct App {
     deps: Dependencies,
     deps_checked: bool,
     yt_dlp_version: Option<String>,
+    latest_yt_dlp_version: Option<String>,
     is_updating_yt_dlp: bool,
     update_status: Option<Result<String, String>>,
     url_input: String,
@@ -65,6 +69,7 @@ struct App {
 enum Message {
     DepsDetected(Dependencies),
     YtDlpVersionLoaded(Option<String>),
+    LatestYtDlpVersionLoaded(Option<String>),
     UpdateYtDlpPressed,
     YtDlpUpdated(Result<(PathBuf, String), String>),
     UrlChanged(String),
@@ -104,6 +109,7 @@ impl App {
             deps: Dependencies::default(),
             deps_checked: false,
             yt_dlp_version: None,
+            latest_yt_dlp_version: None,
             is_updating_yt_dlp: false,
             update_status: None,
             url_input: String::new(),
@@ -143,6 +149,7 @@ impl App {
             },
             deps_checked: true,
             yt_dlp_version: Some("2026.12.06".to_string()),
+            latest_yt_dlp_version: None,
             is_updating_yt_dlp: false,
             update_status: None,
             url_input: String::new(),
@@ -169,21 +176,40 @@ impl App {
         )
     }
 
+    fn is_yt_dlp_up_to_date(&self) -> bool {
+        self.deps.yt_dlp.is_some()
+            && match (&self.yt_dlp_version, &self.latest_yt_dlp_version) {
+                (Some(installed), Some(latest)) => is_up_to_date(installed, latest),
+                _ => false,
+            }
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::DepsDetected(deps) => {
                 let yt_dlp = deps.yt_dlp.clone();
                 self.deps = deps;
                 self.deps_checked = true;
+                let latest_task = Task::perform(
+                    fetch_latest_yt_dlp_version(),
+                    Message::LatestYtDlpVersionLoaded,
+                );
                 match yt_dlp {
-                    Some(path) => {
-                        Task::perform(get_yt_dlp_version(path), Message::YtDlpVersionLoaded)
-                    }
-                    None => Task::none(),
+                    Some(path) => Task::batch([
+                        Task::perform(get_yt_dlp_version(path), Message::YtDlpVersionLoaded),
+                        latest_task,
+                    ]),
+                    None => latest_task,
                 }
             }
             Message::YtDlpVersionLoaded(ver) => {
                 self.yt_dlp_version = ver;
+                Task::none()
+            }
+            Message::LatestYtDlpVersionLoaded(ver) => {
+                if ver.is_some() {
+                    self.latest_yt_dlp_version = ver;
+                }
                 Task::none()
             }
             Message::UpdateYtDlpPressed => {
@@ -195,14 +221,20 @@ impl App {
                 Task::perform(update_yt_dlp(), Message::YtDlpUpdated)
             }
             Message::YtDlpUpdated(result) => {
+                let was_missing = self.deps.yt_dlp.is_none();
                 self.is_updating_yt_dlp = false;
                 match result {
                     Ok((path, version)) => {
                         self.deps.yt_dlp = Some(path);
                         self.yt_dlp_version = Some(version.clone());
+                        self.latest_yt_dlp_version = Some(version.clone());
                         self.error_message = None;
-                        self.update_status =
-                            Some(Ok(format!("yt-dlp updated to {version} (cache cleared).")));
+                        let msg = if was_missing {
+                            format!("yt-dlp {version} installed successfully.")
+                        } else {
+                            format!("yt-dlp updated to {version} (cache cleared).")
+                        };
+                        self.update_status = Some(Ok(msg));
                     }
                     Err(err) => {
                         self.update_status = Some(Err(err));
@@ -211,8 +243,15 @@ impl App {
                 Task::none()
             }
             Message::UrlChanged(value) => {
-                self.url_input = value;
-                self.error_message = None;
+                if !self.is_downloading() {
+                    if value != self.url_input {
+                        self.metadata = None;
+                        self.thumbnail = None;
+                        self.download_state = DownloadState::Idle;
+                    }
+                    self.url_input = value;
+                    self.error_message = None;
+                }
                 Task::none()
             }
             Message::FetchPressed => {
@@ -404,20 +443,67 @@ impl App {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let version_label = match &self.yt_dlp_version {
-            Some(v) => format!("yt-dlp {v}"),
-            None => "yt-dlp".to_string(),
-        };
-
-        let update_btn = if self.is_updating_yt_dlp {
-            button(text("Updating yt-dlp...")).style(button::secondary)
-        } else {
-            let b = button(text("Update yt-dlp")).style(button::secondary);
-            if self.is_downloading() || self.is_fetching {
-                b
+        let yt_dlp_controls: Element<'_, Message> = if !self.deps_checked {
+            text("Checking yt-dlp...").size(12).into()
+        } else if self.is_updating_yt_dlp {
+            let label = if self.deps.yt_dlp.is_none() {
+                "Installing yt-dlp..."
             } else {
-                b.on_press(Message::UpdateYtDlpPressed)
-            }
+                "Updating yt-dlp..."
+            };
+            button(text(label)).style(button::secondary).into()
+        } else if self.deps.yt_dlp.is_none() {
+            let install_btn = button(text("Install yt-dlp")).style(button::primary);
+            let install_btn = if self.is_downloading() || self.is_fetching {
+                install_btn
+            } else {
+                install_btn.on_press(Message::UpdateYtDlpPressed)
+            };
+            row![
+                text("yt-dlp not found")
+                    .size(12)
+                    .color(Color::from_rgb(0.95, 0.72, 0.25)),
+                install_btn,
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            let version_label = match &self.yt_dlp_version {
+                Some(v) => format!("yt-dlp {v}"),
+                None => "yt-dlp".to_string(),
+            };
+
+            let status_widget: Element<'_, Message> = if self.is_yt_dlp_up_to_date() {
+                container(
+                    text("Up to date")
+                        .size(12)
+                        .color(Color::from_rgb(0.35, 0.85, 0.45)),
+                )
+                .padding([5, 10])
+                .style(container::bordered_box)
+                .into()
+            } else {
+                let (label, primary) = match &self.latest_yt_dlp_version {
+                    Some(latest) => (format!("Update to {latest}"), true),
+                    None => ("Update yt-dlp".to_string(), false),
+                };
+                let b = if primary {
+                    button(text(label)).style(button::primary)
+                } else {
+                    button(text(label)).style(button::secondary)
+                };
+                if self.is_downloading() || self.is_fetching {
+                    b.into()
+                } else {
+                    b.on_press(Message::UpdateYtDlpPressed).into()
+                }
+            };
+
+            row![text(version_label).size(12), status_widget]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into()
         };
 
         let header = row![
@@ -427,9 +513,7 @@ impl App {
             ]
             .spacing(2)
             .width(Length::Fill),
-            row![text(version_label).size(12), update_btn]
-                .spacing(10)
-                .align_y(Alignment::Center),
+            yt_dlp_controls,
         ]
         .align_y(Alignment::Center);
 
@@ -498,7 +582,11 @@ impl App {
             );
         }
 
-        // Metadata Card (FR-02)
+        if self.is_fetching {
+            content = content.push(text("Fetching video info...").size(13));
+        }
+
+        // Metadata Card, Options & Download Action (shown only after Fetch Info succeeds)
         if let Some(meta) = &self.metadata {
             let mut info_col = column![
                 text(&meta.title).size(16),
@@ -534,126 +622,116 @@ impl App {
                     .width(Length::Fill)
                     .style(container::bordered_box),
             );
-        }
 
-        // Format & Resolution Options (FR-03)
-        let resolutions: &[Resolution] = self
-            .metadata
-            .as_ref()
-            .map(|m| m.available_resolutions.as_slice())
-            .unwrap_or(&[
-                Resolution::P2160,
-                Resolution::P1440,
-                Resolution::P1080,
-                Resolution::P720,
-                Resolution::P480,
-                Resolution::P360,
-            ]);
+            // Format & Resolution Options (FR-03)
+            let resolutions = meta.available_resolutions.as_slice();
 
-        let format_row = match self.mode {
-            DownloadMode::VideoAudio => row![
-                column![
-                    text("Type").size(12),
-                    pick_list(DownloadMode::ALL, Some(self.mode), Message::ModeSelected)
+            let format_row = match self.mode {
+                DownloadMode::VideoAudio => row![
+                    column![
+                        text("Type").size(12),
+                        pick_list(DownloadMode::ALL, Some(self.mode), Message::ModeSelected)
+                            .width(Length::Fill),
+                    ]
+                    .spacing(4)
+                    .width(Length::FillPortion(2)),
+                    column![
+                        text("Format").size(12),
+                        pick_list(
+                            VideoContainer::ALL,
+                            Some(self.video_container),
+                            Message::VideoContainerSelected,
+                        )
                         .width(Length::Fill),
-                ]
-                .spacing(4)
-                .width(Length::FillPortion(2)),
-                column![
-                    text("Format").size(12),
-                    pick_list(
-                        VideoContainer::ALL,
-                        Some(self.video_container),
-                        Message::VideoContainerSelected,
-                    )
-                    .width(Length::Fill),
-                ]
-                .spacing(4)
-                .width(Length::FillPortion(1)),
-                column![
-                    text("Resolution").size(12),
-                    pick_list(
-                        resolutions,
-                        Some(self.resolution),
-                        Message::ResolutionSelected
-                    )
-                    .width(Length::Fill),
-                ]
-                .spacing(4)
-                .width(Length::FillPortion(2)),
-            ]
-            .spacing(10),
-            DownloadMode::AudioOnly => row![
-                column![
-                    text("Type").size(12),
-                    pick_list(DownloadMode::ALL, Some(self.mode), Message::ModeSelected)
+                    ]
+                    .spacing(4)
+                    .width(Length::FillPortion(1)),
+                    column![
+                        text("Resolution").size(12),
+                        pick_list(
+                            resolutions,
+                            Some(self.resolution),
+                            Message::ResolutionSelected
+                        )
                         .width(Length::Fill),
+                    ]
+                    .spacing(4)
+                    .width(Length::FillPortion(2)),
                 ]
-                .spacing(4)
-                .width(Length::FillPortion(2)),
-                column![
-                    text("Audio Format").size(12),
-                    pick_list(
-                        AudioFormat::ALL,
-                        Some(self.audio_format),
-                        Message::AudioFormatSelected,
-                    )
-                    .width(Length::Fill),
+                .spacing(10),
+                DownloadMode::AudioOnly => row![
+                    column![
+                        text("Type").size(12),
+                        pick_list(DownloadMode::ALL, Some(self.mode), Message::ModeSelected)
+                            .width(Length::Fill),
+                    ]
+                    .spacing(4)
+                    .width(Length::FillPortion(2)),
+                    column![
+                        text("Audio Format").size(12),
+                        pick_list(
+                            AudioFormat::ALL,
+                            Some(self.audio_format),
+                            Message::AudioFormatSelected,
+                        )
+                        .width(Length::Fill),
+                    ]
+                    .spacing(4)
+                    .width(Length::FillPortion(3)),
                 ]
-                .spacing(4)
-                .width(Length::FillPortion(3)),
+                .spacing(10),
+            };
+
+            // Output Folder Picker (FR-04)
+            let folder_btn = if self.is_downloading() {
+                button(text("Choose Folder")).style(button::secondary)
+            } else {
+                button(text("Choose Folder"))
+                    .style(button::secondary)
+                    .on_press(Message::PickFolderPressed)
+            };
+
+            let folder_row = column![
+                text("Output Folder").size(12),
+                row![
+                    container(text(self.output_dir.to_string_lossy().into_owned()).size(13))
+                        .padding([8, 10])
+                        .width(Length::Fill)
+                        .style(container::bordered_box),
+                    folder_btn,
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center),
             ]
-            .spacing(10),
-        };
+            .spacing(4);
 
-        // Output Folder Picker (FR-04)
-        let folder_btn = if self.is_downloading() {
-            button(text("Choose Folder")).style(button::secondary)
-        } else {
-            button(text("Choose Folder"))
-                .style(button::secondary)
-                .on_press(Message::PickFolderPressed)
-        };
-
-        let folder_row = column![
-            text("Output Folder").size(12),
-            row![
-                container(text(self.output_dir.to_string_lossy().into_owned()).size(13))
-                    .padding([8, 10])
+            content = content.push(
+                container(column![format_row, folder_row].spacing(12))
+                    .padding(14)
                     .width(Length::Fill)
                     .style(container::bordered_box),
-                folder_btn,
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(4);
+            );
 
-        content = content.push(
-            container(column![format_row, folder_row].spacing(12))
-                .padding(14)
-                .width(Length::Fill)
-                .style(container::bordered_box),
-        );
-
-        // Download / Cancel Action (FR-05 & FR-06)
-        let action_row = if self.is_downloading() {
-            row![
-                button(text("Cancel Download"))
-                    .style(button::danger)
-                    .on_press(Message::CancelPressed)
-            ]
-        } else {
-            let can_download =
-                !self.url_input.trim().is_empty() && !self.is_fetching && !self.is_updating_yt_dlp;
-            let btn = button(text("Download")).style(button::primary);
-            row![if can_download {
-                btn.on_press(Message::DownloadPressed)
+            // Download / Cancel Action (FR-05 & FR-06)
+            let action_row = if self.is_downloading() {
+                row![
+                    button(text("Cancel Download"))
+                        .style(button::danger)
+                        .on_press(Message::CancelPressed)
+                ]
             } else {
-                btn
-            }]
-        };
-        content = content.push(action_row);
+                let can_download = !self.url_input.trim().is_empty()
+                    && !self.is_fetching
+                    && !self.is_updating_yt_dlp;
+                let btn = button(text("Download")).style(button::primary);
+                row![if can_download {
+                    btn.on_press(Message::DownloadPressed)
+                } else {
+                    btn
+                }]
+            };
+            content = content.push(action_row);
+        }
 
         // Progress & Status Panel (FR-05)
         let status_panel: Option<Element<'_, Message>> = match &self.download_state {
@@ -847,5 +925,47 @@ mod tests {
         assert_eq!(app.yt_dlp_version.as_deref(), Some("2026.12.20"));
         assert!(app.error_message.is_none());
         assert!(matches!(app.update_status, Some(Ok(_))));
+    }
+
+    #[test]
+    fn editing_url_hides_previous_metadata_and_options() {
+        let mut app = App::test_ready();
+        app.url_input = "https://youtu.be/old".to_string();
+        app.metadata = Some(VideoMetadata {
+            title: "Old Video".to_string(),
+            channel: "Ch".to_string(),
+            duration_secs: Some(60),
+            thumbnail_url: None,
+            available_resolutions: vec![Resolution::P1080],
+            is_playlist_url: false,
+        });
+
+        let _ = app.update(Message::UrlChanged("https://youtu.be/new".to_string()));
+        assert!(app.metadata.is_none());
+        assert!(matches!(app.download_state, DownloadState::Idle));
+    }
+
+    #[test]
+    fn yt_dlp_up_to_date_and_install_state_transitions() {
+        let mut app = App::test_ready();
+        app.deps.yt_dlp = None;
+        app.yt_dlp_version = None;
+        app.latest_yt_dlp_version = Some("2026.12.20".to_string());
+        assert!(!app.is_yt_dlp_up_to_date());
+
+        // Installing missing yt-dlp marks it as up to date
+        let new_path = PathBuf::from("/home/user/.local/share/yt-downloader/bin/yt-dlp");
+        let _ = app.update(Message::YtDlpUpdated(Ok((
+            new_path.clone(),
+            "2026.12.20".to_string(),
+        ))));
+        assert_eq!(app.deps.yt_dlp, Some(new_path));
+        assert!(app.is_yt_dlp_up_to_date());
+
+        // Newer upstream release flips up-to-date back to false
+        let _ = app.update(Message::LatestYtDlpVersionLoaded(Some(
+            "2026.12.25".to_string(),
+        )));
+        assert!(!app.is_yt_dlp_up_to_date());
     }
 }

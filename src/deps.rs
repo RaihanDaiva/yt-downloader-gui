@@ -7,6 +7,7 @@ use tokio::process::Command;
 
 const MIN_YT_DLP_BYTES: usize = 100 * 1024;
 const MAX_YT_DLP_BYTES: usize = 80 * 1024 * 1024;
+const YT_DLP_LATEST_RELEASE_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Dependencies {
@@ -19,12 +20,12 @@ impl Dependencies {
         match (&self.yt_dlp, &self.ffmpeg) {
             (None, None) => Some(
                 "yt-dlp and ffmpeg binaries were not found (in app directory or PATH). \
-                 Install both to download and merge media."
+                 Click 'Install yt-dlp' above and install ffmpeg to download and merge media."
                     .to_string(),
             ),
             (None, Some(_)) => Some(
                 "yt-dlp binary was not found (in app directory or PATH). \
-                 Install yt-dlp to fetch video info and download."
+                 Click 'Install yt-dlp' above to download it automatically."
                     .to_string(),
             ),
             (Some(_), None) => Some(
@@ -158,6 +159,50 @@ fn validate_binary_size(size: usize) -> Result<(), String> {
         return Err("Downloaded yt-dlp file exceeded safety size limit.".to_string());
     }
     Ok(())
+}
+
+pub fn parse_release_tag_from_location(location: &str) -> Option<String> {
+    let (_, tag) = location.rsplit_once("/tag/")?;
+    let trimmed = tag.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn parse_version_parts(version: &str) -> Vec<u32> {
+    version
+        .trim()
+        .split('.')
+        .filter_map(|part| part.parse::<u32>().ok())
+        .collect()
+}
+
+pub fn is_up_to_date(installed: &str, latest: &str) -> bool {
+    let inst_parts = parse_version_parts(installed);
+    let latest_parts = parse_version_parts(latest);
+    if !inst_parts.is_empty() && !latest_parts.is_empty() {
+        inst_parts >= latest_parts
+    } else {
+        installed.trim() == latest.trim()
+    }
+}
+
+pub async fn fetch_latest_yt_dlp_version() -> Option<String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("yt-downloader-gui")
+        .build()
+        .ok()?;
+    let resp = client.get(YT_DLP_LATEST_RELEASE_URL).send().await.ok()?;
+    let location = resp
+        .headers()
+        .get(reqwest::header::LOCATION)?
+        .to_str()
+        .ok()?;
+    parse_release_tag_from_location(location)
 }
 
 pub async fn get_yt_dlp_version(yt_dlp: PathBuf) -> Option<String> {
@@ -377,5 +422,33 @@ mod tests {
         assert!(validate_binary_size(512).is_err());
         assert!(validate_binary_size(5 * 1024 * 1024).is_ok());
         assert!(validate_binary_size(MAX_YT_DLP_BYTES + 1).is_err());
+    }
+
+    #[test]
+    fn parses_latest_release_tag_from_redirect_location() {
+        assert_eq!(
+            parse_release_tag_from_location(
+                "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.20"
+            ),
+            Some("2026.12.20".to_string())
+        );
+        assert_eq!(
+            parse_release_tag_from_location(
+                "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.20/"
+            ),
+            Some("2026.12.20".to_string())
+        );
+        assert_eq!(
+            parse_release_tag_from_location("https://github.com/yt-dlp/yt-dlp/releases"),
+            None
+        );
+    }
+
+    #[test]
+    fn compares_yt_dlp_versions_numerically() {
+        assert!(is_up_to_date("2026.12.20", "2026.12.20"));
+        assert!(is_up_to_date("2026.12.21", "2026.12.20"));
+        assert!(!is_up_to_date("2026.12.06", "2026.12.20"));
+        assert!(!is_up_to_date("2026.12.6", "2026.12.20"));
     }
 }
