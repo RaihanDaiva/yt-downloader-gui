@@ -1,3 +1,5 @@
+mod deps;
+
 use iced::widget::{center, text};
 use iced::{Element, Task};
 
