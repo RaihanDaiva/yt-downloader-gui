@@ -53,5 +53,5 @@ Setiap perubahan kode harus mematuhi batasan berikut:
 5. **Portabilitas Lintas Platform:** Gunakan `std::path::PathBuf` untuk path dan hindari ketergantungan pada perilaku khusus satu OS (target: Windows 10/11, Linux X11/Wayland, macOS 12+).
 
 ## 6. Status Repositori Saat Ini
-- Repositori masih pada tahap awal (dokumen spesifikasi): baru terdapat `README.md`, `docs/01_SRS.md`, dan `AGENT.md`; proyek Rust (`Cargo.toml`, `src/`) belum diinisialisasi.
+- Repositori masih pada tahap awal (dokumen spesifikasi): baru terdapat `README.md`, `docs/01_SRS.md`, `docs/02_Panduan_Git_Workflow.md`, dan `AGENT.md`; proyek Rust (`Cargo.toml`, `src/`) belum diinisialisasi.
 - Setelah proyek diinisialisasi, tambahkan bagian **Struktur Proyek** dan **Perintah Build / Test / Lint** (`cargo check`, `cargo test`, `cargo clippy`, dll.) di file ini.

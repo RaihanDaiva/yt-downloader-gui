@@ -77,6 +77,7 @@ cargo test
 ## Dokumentasi
 
 - [`docs/01_SRS.md`](docs/01_SRS.md) — *System Requirement Specification* (kebutuhan fungsional, non-fungsional, arsitektur, dan spesifikasi lingkungan).
+- [`docs/02_Panduan_Git_Workflow.md`](docs/02_Panduan_Git_Workflow.md) — Panduan *branching*, alur merge, standar commit, dan *Document Change Management*.
 - [`AGENT.md`](AGENT.md) — Panduan arsitektur, aturan keamanan/performa, dan kebijakan pembaruan dokumen untuk AI agent & kontributor.
 
 ---
