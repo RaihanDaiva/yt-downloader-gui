@@ -155,31 +155,31 @@ pub fn classify_stderr_error(stderr: &str) -> String {
         .map(str::trim)
         .find(|l| l.starts_with("ERROR:"))
         .or_else(|| stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()))
-        .unwrap_or("Terjadi kesalahan tidak dikenal.");
+        .unwrap_or("Unknown error.");
 
     let summary = if lower.contains("private video") {
-        "Video bersifat privat dan tidak dapat diunduh."
+        "This video is private and cannot be downloaded."
     } else if lower.contains("available in your country")
         || lower.contains("geo-restricted")
         || lower.contains("geo blocked")
     {
-        "Video dibatasi wilayah (geo-blocked)."
+        "This video is geo-restricted in your region."
     } else if lower.contains("ffmpeg") || lower.contains("ffprobe") {
-        "Gagal memproses media karena ffmpeg/ffprobe tidak tersedia atau bermasalah."
+        "Media processing failed because ffmpeg/ffprobe is missing or encountered an error."
     } else if lower.contains("sign in to confirm")
         || lower.contains("http error 403")
         || lower.contains("unable to extract")
     {
-        "Gagal mengekstrak video — coba perbarui yt-dlp ke versi terbaru."
+        "Failed to extract video — try updating yt-dlp to the latest version."
     } else if lower.contains("temporary failure")
         || lower.contains("timed out")
         || lower.contains("unable to download")
         || lower.contains("connection")
         || lower.contains("network is unreachable")
     {
-        "Gagal terhubung ke server — periksa koneksi internet Anda."
+        "Connection failed — please check your internet connection."
     } else {
-        "Unduhan gagal dijalankan oleh yt-dlp."
+        "Download failed in yt-dlp."
     };
 
     format!("{summary}\nDetail: {detail}")
@@ -301,7 +301,7 @@ pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item
                 Err(e) => {
                     let _ = output
                         .send(DownloadEvent::Failed(format!(
-                            "Gagal menjalankan yt-dlp: {e}"
+                            "Failed to launch yt-dlp: {e}"
                         )))
                         .await;
                     return;
@@ -347,7 +347,7 @@ pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item
                 }
                 Ok(exit) => {
                     let msg = if stderr_text.trim().is_empty() {
-                        format!("yt-dlp berhenti dengan kode keluar {:?}.", exit.code())
+                        format!("yt-dlp exited with code {:?}.", exit.code())
                     } else {
                         classify_stderr_error(&stderr_text)
                     };
@@ -356,7 +356,7 @@ pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item
                 Err(e) => {
                     let _ = output
                         .send(DownloadEvent::Failed(format!(
-                            "Gagal menunggu proses yt-dlp: {e}"
+                            "Failed while waiting for yt-dlp: {e}"
                         )))
                         .await;
                 }
@@ -391,18 +391,18 @@ mod tests {
         assert!(
             classify_stderr_error("ERROR: Private video. Sign in if you've been granted access")
                 .to_lowercase()
-                .contains("privat")
+                .contains("private")
         );
         assert!(classify_stderr_error(
             "ERROR: Video unavailable. The uploader has not made this video available in your country"
         )
         .to_lowercase()
-        .contains("wilayah"));
+        .contains("geo-restricted"));
         assert!(classify_stderr_error(
             "ERROR: Unable to download webpage: <urlopen error [Errno -3] Temporary failure in name resolution>"
         )
         .to_lowercase()
-        .contains("koneksi"));
+        .contains("connection"));
         assert!(
             classify_stderr_error(
                 "ERROR: You have requested merging of multiple formats but ffmpeg is not installed"
@@ -438,7 +438,7 @@ mod tests {
         let stderr = "WARNING: something\nERROR: unable to download video data: HTTP Error 403: Forbidden\nPlease report this issue on https://yt-dlp.org\n";
         let msg = classify_stderr_error(stderr);
         assert!(
-            msg.to_lowercase().contains("perbarui yt-dlp"),
+            msg.to_lowercase().contains("updating yt-dlp"),
             "expected yt-dlp update hint, got: {msg}"
         );
         assert!(

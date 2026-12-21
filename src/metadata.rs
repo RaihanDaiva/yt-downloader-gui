@@ -36,7 +36,7 @@ impl fmt::Display for DownloadMode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::VideoAudio => write!(f, "Video + Audio"),
-            Self::AudioOnly => write!(f, "Audio Saja"),
+            Self::AudioOnly => write!(f, "Audio Only"),
         }
     }
 }
@@ -182,19 +182,19 @@ struct RawFormat {
 
 pub fn parse_metadata_json(raw: &str, original_url: &str) -> Result<VideoMetadata, String> {
     if raw.trim().is_empty() {
-        return Err("Output metadata yt-dlp kosong.".to_string());
+        return Err("yt-dlp returned empty metadata output.".to_string());
     }
 
     let parsed: RawMetadata = serde_json::Deserializer::from_str(raw)
         .into_iter::<RawMetadata>()
         .next()
-        .ok_or_else(|| "Output metadata yt-dlp kosong.".to_string())?
-        .map_err(|e| format!("Gagal mem-parsing metadata JSON dari yt-dlp: {e}"))?;
+        .ok_or_else(|| "yt-dlp returned empty metadata output.".to_string())?
+        .map_err(|e| format!("Failed to parse metadata JSON from yt-dlp: {e}"))?;
 
     let title = parsed
         .title
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "Tanpa Judul".to_string());
+        .unwrap_or_else(|| "Untitled".to_string());
 
     let channel = parsed
         .channel
@@ -284,13 +284,14 @@ pub fn build_download_args(
     match opts.mode {
         DownloadMode::VideoAudio => {
             let h = opts.resolution.height();
+            let sort_spec = match opts.video_container {
+                VideoContainer::Mp4 => format!("res:{h},ext:mp4:m4a"),
+                VideoContainer::Mkv => format!("res:{h}"),
+            };
             args.push("-f".into());
-            args.push(
-                format!(
-                    "bv*[height<={h}][width>=height]+ba/bv*[width<={h}][height>width]+ba/bv*[height<={h}]+ba/b[height<={h}]/b"
-                )
-                .into(),
-            );
+            args.push("bv*+ba/b".into());
+            args.push("-S".into());
+            args.push(sort_spec.into());
             args.push("--merge-output-format".into());
             args.push(opts.video_container.as_arg().into());
         }
@@ -329,7 +330,7 @@ pub async fn fetch_metadata(yt_dlp: PathBuf, url: String) -> Result<VideoMetadat
 
     let child = cmd
         .spawn()
-        .map_err(|e| format!("Gagal menjalankan yt-dlp: {e}"))?;
+        .map_err(|e| format!("Failed to launch yt-dlp: {e}"))?;
     let mut pgroup_guard = child.id().map(ProcessGroupGuard::new);
 
     let output = tokio::time::timeout(
@@ -339,10 +340,10 @@ pub async fn fetch_metadata(yt_dlp: PathBuf, url: String) -> Result<VideoMetadat
     .await
     .map_err(|_| {
         format!(
-            "Permintaan metadata melebihi batas waktu ({METADATA_TIMEOUT_SECS} detik) — periksa koneksi internet Anda."
+            "Metadata request timed out ({METADATA_TIMEOUT_SECS}s) — please check your internet connection."
         )
     })?
-    .map_err(|e| format!("Gagal menjalankan yt-dlp: {e}"))?;
+    .map_err(|e| format!("Failed to launch yt-dlp: {e}"))?;
 
     if let Some(guard) = pgroup_guard.as_mut() {
         guard.disarm();
@@ -352,7 +353,7 @@ pub async fn fetch_metadata(yt_dlp: PathBuf, url: String) -> Result<VideoMetadat
         let stderr = String::from_utf8_lossy(&output.stderr);
         let msg = stderr.trim();
         return Err(if msg.is_empty() {
-            format!("yt-dlp gagal dengan kode keluar {:?}", output.status.code())
+            format!("yt-dlp exited with code {:?}.", output.status.code())
         } else {
             msg.to_string()
         });
@@ -514,11 +515,10 @@ mod tests {
             .map(|s| s.to_string_lossy().into_owned())
             .collect();
         let f_idx = args.iter().position(|s| s == "-f").unwrap();
-        assert!(
-            args[f_idx + 1].contains("width<=1080"),
-            "format selector should support vertical videos: {}",
-            args[f_idx + 1]
-        );
+        assert_eq!(args[f_idx + 1], "bv*+ba/b");
+        let s_idx = args.iter().position(|s| s == "-S").unwrap();
+        assert_eq!(args[s_idx + 1], "res:1080,ext:mp4:m4a");
+        assert!(!args.iter().any(|s| s.contains("width>=height")));
     }
 
     #[test]

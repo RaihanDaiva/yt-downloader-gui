@@ -1,21 +1,21 @@
 pub fn validate_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("URL tidak boleh kosong.".to_string());
+        return Err("URL cannot be empty.".to_string());
     }
 
     if trimmed.starts_with('-') {
-        return Err("Format URL tidak valid.".to_string());
+        return Err("Invalid URL format.".to_string());
     }
 
     if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err("URL tidak boleh mengandung spasi atau karakter kontrol.".to_string());
+        return Err("URL cannot contain spaces or control characters.".to_string());
     }
 
     let rest = trimmed
         .strip_prefix("https://")
         .or_else(|| trimmed.strip_prefix("http://"))
-        .ok_or_else(|| "URL harus diawali dengan http:// atau https://.".to_string())?;
+        .ok_or_else(|| "URL must start with http:// or https://.".to_string())?;
 
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = authority
@@ -32,7 +32,7 @@ pub fn validate_url(raw: &str) -> Result<String, String> {
         || host.ends_with('.')
         || host.contains("..")
     {
-        return Err("Host pada URL tidak valid.".to_string());
+        return Err("Invalid host in URL.".to_string());
     }
 
     Ok(trimmed.to_string())
