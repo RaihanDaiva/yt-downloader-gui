@@ -1,5 +1,3 @@
-#![allow(dead_code)] // Removed in Task 5 once wired into main.rs
-
 use std::env;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};

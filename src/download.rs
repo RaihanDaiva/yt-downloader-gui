@@ -1,5 +1,3 @@
-#![allow(dead_code)] // Removed in Task 5 once wired into main.rs
-
 use iced::futures::{SinkExt, Stream};
 use iced::stream;
 use std::ffi::OsString;

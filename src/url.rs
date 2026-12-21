@@ -1,5 +1,3 @@
-#![allow(dead_code)] // Removed in Task 5 once wired into main.rs
-
 pub fn validate_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {

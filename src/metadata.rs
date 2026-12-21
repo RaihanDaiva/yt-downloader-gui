@@ -1,5 +1,3 @@
-#![allow(dead_code)] // Removed in Task 5 once wired into main.rs
-
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::fmt;
