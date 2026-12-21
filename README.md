@@ -1,0 +1,90 @@
+# YouTube Downloader Desktop
+
+Aplikasi desktop lintas platform (*cross-platform*) sebagai antarmuka grafis (*GUI wrapper*) untuk [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), dibangun dengan **Rust** dan framework GUI **Iced**.
+
+> **Status Proyek:** Tahap Awal / Spesifikasi (*Pre-alpha*). Dokumen kebutuhan ([`docs/01_SRS.md`](docs/01_SRS.md)) sudah tersedia, sementara implementasi proyek Rust (`Cargo.toml` dan kode sumber) sedang disiapkan.
+
+---
+
+## Fitur
+
+### Fase 1 — MVP
+- [ ] **Input & Validasi URL** — Memasukkan atau menempel URL video/playlist dengan validasi format sebelum diproses.
+- [ ] **Fetch Metadata** — Mengambil judul, durasi, *channel*, *thumbnail*, serta daftar format/resolusi via `yt-dlp --dump-json`.
+- [ ] **Pemilihan Format & Resolusi** — Mendukung Video + Audio (`MP4`/`MKV`, 360p–4K) atau Audio saja (`MP3`/`M4A`/`Opus`).
+- [ ] **Native Folder Picker** — Memilih lokasi penyimpanan menggunakan dialog folder bawaan OS.
+- [ ] **Unduhan Asinkron & Progress Real-Time** — Menampilkan *progress bar*, persentase, kecepatan unduh, ukuran file, dan ETA tanpa membekukan UI.
+- [ ] **Kontrol Proses** — Membatalkan unduhan dan menghentikan proses `yt-dlp`/`ffmpeg` secara bersih tanpa *orphan process*.
+- [ ] **Deteksi Dependensi** — Memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` (*bundled* atau `PATH`) saat aplikasi dibuka.
+
+### Fase 2 — Lanjutan (Roadmap)
+- [ ] **Antrean (Queue)** — Multi-URL dengan batas jumlah unduhan paralel yang dapat diatur.
+- [ ] **Playlist & Subtitle** — Memilih video tertentu dari *playlist*, serta unduh/embed subtitle dan *thumbnail*.
+- [ ] **Riwayat & Aksi Cepat** — Menyimpan riwayat unduhan dengan tombol buka file atau buka folder tujuan.
+- [ ] **Pengaturan & Auto-Update** — Tema *Light/Dark*, folder default, batas kecepatan (*rate limit*), dan pembaruan binary `yt-dlp` langsung dari aplikasi.
+
+---
+
+## Tech Stack & Arsitektur
+
+Aplikasi menerapkan pola **MVU (*Model–View–Update*)** bawaan Iced dengan *worker* asinkron:
+
+- **Bahasa:** Rust (edisi 2021 / 2024, kanal *stable*)
+- **GUI:** [`iced`](https://iced.rs/)
+- **Async Runtime:** [`tokio`](https://tokio.rs/)
+- **Serialisasi:** `serde` & `serde_json`
+- **Utilitas OS:** `rfd` (*file dialog*), `directories` (path config/cache), `reqwest` (opsional, untuk thumbnail & auto-update)
+- **Mesin Media (Runtime):** `yt-dlp`, `ffmpeg`, `ffprobe`
+
+---
+
+## Prasyarat
+
+### Pengguna Akhir (End-User)
+- **OS:** Windows 10/11 (64-bit), Linux (x86_64/ARM64, X11/Wayland), atau macOS 12+
+- **Hardware:** CPU dual-core 64-bit, RAM kosong minimal 2 GB, ruang penyimpanan ~150 MB (+ ruang file video)
+- **Dependensi Runtime:** `yt-dlp` dan `ffmpeg` (tersedia di `PATH` sistem atau versi *bundled*)
+
+### Pengembang (Developer)
+- **Rust Toolchain:** `rustup` & `cargo` (kanal *stable*)
+- **C Linker:** MSVC (Windows), `gcc` (Linux), atau Xcode Command Line Tools (macOS)
+- **Hardware Disarankan:** CPU quad-core+, RAM minimal 8 GB (disarankan 16 GB), ruang kosong minimal 5 GB untuk `target/`
+- **Binary Eksternal:** `yt-dlp`, `ffmpeg`, dan `ffprobe` di `PATH` untuk pengujian
+
+---
+
+## Memulai (Development)
+
+> Catatan: Perintah di bawah berlaku setelah proyek Cargo (`Cargo.toml`) diinisialisasi.
+
+```bash
+# Clone repositori
+git clone <url-repositori>
+cd yt-downloader
+
+# Jalankan aplikasi dalam mode debug
+cargo run
+
+# Build rilis
+cargo build --release
+
+# Jalankan pengujian
+cargo test
+```
+
+---
+
+## Dokumentasi
+
+- [`docs/01_SRS.md`](docs/01_SRS.md) — *System Requirement Specification* (kebutuhan fungsional, non-fungsional, arsitektur, dan spesifikasi lingkungan).
+- [`AGENT.md`](AGENT.md) — Panduan arsitektur, aturan keamanan/performa, dan kebijakan pembaruan dokumen untuk AI agent & kontributor.
+
+---
+
+## Kontribusi
+
+Kontribusi dan saran sangat terbuka. Pastikan perubahan mengikuti ruang lingkup pada [`docs/01_SRS.md`](docs/01_SRS.md) serta aturan pengembangan di [`AGENT.md`](AGENT.md), dan perbarui kedua dokumen tersebut bila ada perubahan fitur atau arsitektur.
+
+## Lisensi
+
+Belum ditentukan (tambahkan file `LICENSE` saat proyek dipublikasikan).
