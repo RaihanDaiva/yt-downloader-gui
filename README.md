@@ -1,90 +1,89 @@
 # YouTube Downloader Desktop
 
-Aplikasi desktop lintas platform (*cross-platform*) sebagai antarmuka grafis (*GUI wrapper*) untuk [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), dibangun dengan **Rust** dan framework GUI **Iced**.
+A lightweight, cross-platform desktop GUI wrapper for [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), built with **Rust** and the **Iced** GUI framework.
 
-> **Status Proyek:** **v0.2-dev (MVP + Queue, History, Settings, & Redesign UI)** di branch `dev`. Lihat [`docs/01_SRS.md`](docs/01_SRS.md) untuk spesifikasi lengkap.
-
----
-
-## Fitur
-
-### Fase 1 — MVP
-- [x] **Input & Validasi URL** — Memasukkan atau menempel URL video/playlist dengan validasi format sebelum diproses.
-- [x] **Fetch Metadata** — Mengambil judul, durasi, *channel*, *thumbnail*, serta daftar format/resolusi via `yt-dlp --dump-json`.
-- [x] **Pemilihan Format & Resolusi** — Mendukung Video + Audio (`MP4`/`MKV`, 360p–4K) atau Audio saja (`MP3`/`M4A`/`Opus`).
-- [x] **Native Folder Picker** — Memilih lokasi penyimpanan menggunakan dialog folder bawaan OS.
-- [x] **Unduhan Asinkron & Progress Real-Time** — Menampilkan *progress bar*, persentase, kecepatan unduh, ukuran file, dan ETA tanpa membekukan UI.
-- [x] **Kontrol Proses** — Membatalkan unduhan dan menghentikan proses `yt-dlp`/`ffmpeg` secara bersih tanpa *orphan process*.
-- [x] **Deteksi & Install/Update Dependensi** — Memeriksa `yt-dlp` dan `ffmpeg` (*managed* / *bundled* / `PATH`), menampilkan versi `yt-dlp`, serta tombol **Install / Update yt-dlp** dan **Install ffmpeg** langsung dari GUI.
-
-### Fitur Aktif v0.2 (`FR-08`, `FR-10`, `FR-11` & Redesign UI)
-- [x] **Antrean (Queue)** — Multi-URL dengan batas jumlah unduhan paralel yang dapat diatur (1–5) dan panel *Active Queue*.
-- [x] **Riwayat & Aksi Cepat** — Menyimpan riwayat unduhan secara lokal (`history.json`) dengan tombol buka file atau buka folder tujuan.
-- [x] **Pengaturan, Tema, & App Self-Update** — Tema *Dark/Light*, folder default, batas unduhan paralel, batas kecepatan (*rate limit*), serta pembaruan aplikasi otomatis langsung dari GUI (Linux `.AppImage` & Windows `.exe`).
-
-### Roadmap Lanjutan
-- [ ] **Playlist & Subtitle (`FR-09`)** — Memilih video tertentu dari *playlist*, serta unduh/embed subtitle dan *thumbnail*.
+> **Current Release:** `v0.2.0` — Pre-built binaries are available on [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases).
 
 ---
 
-## Tech Stack & Arsitektur
+## Features
 
-Aplikasi menerapkan pola **MVU (*Model–View–Update*)** bawaan Iced dengan *worker* asinkron:
+- **URL Input & Validation** — Paste or enter YouTube video URLs with upfront validation before fetching.
+- **Metadata & Thumbnail Preview** — Retrieves video title, channel, duration, thumbnail, and available resolutions via `yt-dlp --dump-json`, revealing download options once metadata is ready.
+- **Flexible Formats & Resolutions** — Download Video + Audio (`MP4`, `MKV` from 360p up to 4K) or Audio Only (`MP3`, `M4A`, `Opus`).
+- **Native Folder Picker** — Choose your output directory through the OS native folder dialog.
+- **Async Downloads & Clean Cancellation** — Streams real-time progress (percentage, speed, file size, and ETA) without freezing the UI, and terminates `yt-dlp`/`ffmpeg` cleanly on cancel without leaving orphan processes.
+- **Download Queue** — Manage multiple downloads concurrently with configurable parallel slots (1–5) and a live Active Queue panel.
+- **Persistent History & Quick Actions** — Stores download history locally (`history.json`) with one-click **Open File** and **Open Folder** actions.
+- **Settings & Themes** — Toggle between Dark and Light themes, set a default download folder, adjust parallel download limits, and cap download speed (rate limit).
+- **In-App Dependency Management** — Detects `yt-dlp` and `ffmpeg` across managed, bundled, and system `PATH` locations, with one-click **Install / Update yt-dlp** and **Install ffmpeg** actions directly inside the app.
+- **In-App Self-Updater** — Checks GitHub Releases and updates the application in place on Linux (`.AppImage`) and Windows (`.exe`).
 
-- **Bahasa:** Rust (edisi 2021 / 2024, kanal *stable*)
-- **GUI:** [`iced`](https://iced.rs/)
-- **Async Runtime:** [`tokio`](https://tokio.rs/)
-- **Serialisasi:** `serde` & `serde_json`
-- **Utilitas OS:** `rfd` (*file dialog*), `directories` (path config/cache), `reqwest` (opsional, untuk thumbnail & auto-update)
-- **Mesin Media (Runtime):** `yt-dlp`, `ffmpeg`, `ffprobe`
+### Planned
 
----
-
-## Prasyarat
-
-### Pengguna Akhir (End-User)
-- **OS:** Windows 10/11 (64-bit), Linux (x86_64/ARM64, X11/Wayland), atau macOS 12+
-- **Hardware:** CPU dual-core 64-bit, RAM kosong minimal 2 GB, ruang penyimpanan ~150 MB (+ ruang file video)
-- **Dependensi Runtime:** `yt-dlp` dan `ffmpeg` (tersedia di `PATH` sistem atau versi *bundled*)
-
-### Pengembang (Developer)
-- **Rust Toolchain:** `rustup` & `cargo` (kanal *stable*)
-- **C Linker:** MSVC (Windows), `gcc` (Linux), atau Xcode Command Line Tools (macOS)
-- **Hardware Disarankan:** CPU quad-core+, RAM minimal 8 GB (disarankan 16 GB), ruang kosong minimal 5 GB untuk `target/`
-- **Binary Eksternal:** `yt-dlp`, `ffmpeg`, dan `ffprobe` di `PATH` untuk pengujian
+- **Playlist & Subtitle Support (`FR-09`)** — Selective playlist item downloads along with subtitle and thumbnail downloading/embedding.
 
 ---
 
-## Unduh & Instalasi (End-User)
+## Download & Installation
 
-Binary rilis ringan (~15–25 MB) tersedia otomatis di halaman [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases) setiap rilis tag `v*`:
+Pre-built binaries (~15–25 MB) are published automatically on the [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases) page for each `v*` tag:
 
 - **Linux (`yt-downloader-x86_64.AppImage`):**
   ```bash
   chmod +x yt-downloader-x86_64.AppImage
   ./yt-downloader-x86_64.AppImage
   ```
-  *(Mendukung pembaruan langsung dari menu **Settings → Application Update**, atau via Gear Lever / `AppImageUpdate`.)*
+  Supports in-app updates via **Settings → Application Update**, as well as Gear Lever or `AppImageUpdate`.
 - **Windows (`yt-downloader-x86_64.exe`):**
-  Unduh lalu jalankan langsung (tanpa perlu instalasi Rust). Jika muncul peringatan SmartScreen pada pembukaan pertama, klik **More info → Run anyway**.
-- **Dependensi `yt-dlp` & `ffmpeg`:** Jika belum terpasang di sistem Anda, cukup klik **Install yt-dlp** dan **Install ffmpeg** (pada banner peringatan atau menu **Settings**) langsung dari dalam aplikasi.
+  Download and run directly—no Rust installation required. If Windows SmartScreen appears on first launch, click **More info → Run anyway**.
+- **`yt-dlp` & `ffmpeg` Dependencies:**
+  If either tool is not already installed on your system, click **Install yt-dlp** or **Install ffmpeg** from the warning banner or **Settings** to install them into the app's local data directory.
 
 ---
 
-## Memulai (Development)
+## Tech Stack & Architecture
+
+The application follows Iced's **MVU (Model–View–Update)** architecture with asynchronous workers:
+
+- **Language:** Rust (edition 2024, stable)
+- **GUI:** [`iced`](https://iced.rs/) `0.14` (`tokio`, `image`, `svg`)
+- **Async Runtime:** [`tokio`](https://tokio.rs/)
+- **Serialization:** `serde` & `serde_json`
+- **OS & Networking Utilities:** `rfd` (native file dialogs), `reqwest` (`rustls`, for thumbnails, dependency downloads, and self-updates), `winresource` (Windows `.ico` embedding)
+- **Runtime Media Engine:** `yt-dlp`, `ffmpeg`, `ffprobe`
+
+---
+
+## Requirements
+
+### End-User
+- **OS:** Windows 10/11 (64-bit), Linux (x86_64 / ARM64, X11 or Wayland), or macOS 12+
+- **Hardware:** Dual-core 64-bit CPU, at least 2 GB free RAM, ~150 MB disk space (plus space for downloaded media)
+- **Runtime Dependencies:** `yt-dlp` and `ffmpeg` (from system `PATH` or installed in-app)
+
+### Developer
+- **Rust Toolchain:** `rustup` & `cargo` (stable)
+- **Build Tools:** C linker (MSVC on Windows, `gcc` on Linux, or Xcode Command Line Tools on macOS) and `cmake` (required by `aws-lc-sys` via `reqwest`)
+- **Recommended Hardware:** Quad-core+ CPU, 8 GB+ RAM (16 GB recommended), at least 5 GB free disk space for `target/`
+- **External Binaries:** `yt-dlp`, `ffmpeg`, and `ffprobe` available in `PATH` (or installed in-app) for testing
+
+---
+
+## Building from Source
 
 ```bash
-# Clone repositori
+# Clone the repository
 git clone https://github.com/RaihanDaiva/yt-downloader-gui.git
 cd yt-downloader-gui
 
-# Jalankan aplikasi dalam mode debug
+# Run in debug mode
 cargo run
 
-# Build rilis
+# Build a release binary
 cargo build --release
 
-# Cek format, lint, dan pengujian
+# Format check, lint, and tests
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
@@ -92,18 +91,20 @@ cargo test
 
 ---
 
-## Dokumentasi
+## Documentation
 
-- [`docs/01_SRS.md`](docs/01_SRS.md) — *System Requirement Specification* (kebutuhan fungsional, non-fungsional, arsitektur, dan spesifikasi lingkungan).
-- [`docs/02_Panduan_Git_Workflow.md`](docs/02_Panduan_Git_Workflow.md) — Panduan *branching*, alur merge, standar commit, dan *Document Change Management*.
-- [`AGENT.md`](AGENT.md) — Panduan arsitektur, aturan keamanan/performa, dan kebijakan pembaruan dokumen untuk AI agent & kontributor.
+The project specification and workflow guides are currently maintained in Indonesian:
+
+- [`docs/01_SRS.md`](docs/01_SRS.md) — System Requirement Specification (functional/non-functional requirements, architecture, and environment specs).
+- [`docs/02_Panduan_Git_Workflow.md`](docs/02_Panduan_Git_Workflow.md) — Branching strategy, merge flow, commit conventions, and Document Change Management.
+- [`AGENT.md`](AGENT.md) — Architecture guide, security/performance rules, and living-document policy for contributors and AI agents.
 
 ---
 
-## Kontribusi
+## Contributing
 
-Kontribusi dan saran sangat terbuka. Pastikan perubahan mengikuti ruang lingkup pada [`docs/01_SRS.md`](docs/01_SRS.md) serta aturan pengembangan di [`AGENT.md`](AGENT.md), dan perbarui kedua dokumen tersebut bila ada perubahan fitur atau arsitektur.
+Contributions and suggestions are welcome. Please keep changes aligned with [`docs/01_SRS.md`](docs/01_SRS.md) and [`AGENT.md`](AGENT.md), and update those documents whenever features or architecture change.
 
-## Lisensi
+## License
 
-Belum ditentukan (tambahkan file `LICENSE` saat proyek dipublikasikan).
+TBD (add a `LICENSE` file when publishing under a chosen license).
