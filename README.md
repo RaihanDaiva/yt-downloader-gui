@@ -2,20 +2,20 @@
 
 Aplikasi desktop lintas platform (*cross-platform*) sebagai antarmuka grafis (*GUI wrapper*) untuk [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), dibangun dengan **Rust** dan framework GUI **Iced**.
 
-> **Status Proyek:** Tahap Persiapan Selesai (*Pre-alpha*). Kerangka proyek Rust + Iced (`Cargo.toml`, `src/main.rs`) dan dokumen spesifikasi ([`docs/01_SRS.md`](docs/01_SRS.md)) sudah siap; pengembangan fitur **Fase 1 (MVP)** siap dimulai.
+> **Status Proyek:** **Fase 1 (MVP) Selesai** (*v0.1.0-dev*). Seluruh fitur inti (`FR-01`–`FR-07`) telah diimplementasikan di branch `dev`; tahap berikutnya adalah fitur **Fase 2 (Lanjutan)** sesuai [`docs/01_SRS.md`](docs/01_SRS.md).
 
 ---
 
 ## Fitur
 
 ### Fase 1 — MVP
-- [ ] **Input & Validasi URL** — Memasukkan atau menempel URL video/playlist dengan validasi format sebelum diproses.
-- [ ] **Fetch Metadata** — Mengambil judul, durasi, *channel*, *thumbnail*, serta daftar format/resolusi via `yt-dlp --dump-json`.
-- [ ] **Pemilihan Format & Resolusi** — Mendukung Video + Audio (`MP4`/`MKV`, 360p–4K) atau Audio saja (`MP3`/`M4A`/`Opus`).
-- [ ] **Native Folder Picker** — Memilih lokasi penyimpanan menggunakan dialog folder bawaan OS.
-- [ ] **Unduhan Asinkron & Progress Real-Time** — Menampilkan *progress bar*, persentase, kecepatan unduh, ukuran file, dan ETA tanpa membekukan UI.
-- [ ] **Kontrol Proses** — Membatalkan unduhan dan menghentikan proses `yt-dlp`/`ffmpeg` secara bersih tanpa *orphan process*.
-- [ ] **Deteksi Dependensi** — Memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` (*bundled* atau `PATH`) saat aplikasi dibuka.
+- [x] **Input & Validasi URL** — Memasukkan atau menempel URL video/playlist dengan validasi format sebelum diproses.
+- [x] **Fetch Metadata** — Mengambil judul, durasi, *channel*, *thumbnail*, serta daftar format/resolusi via `yt-dlp --dump-json`.
+- [x] **Pemilihan Format & Resolusi** — Mendukung Video + Audio (`MP4`/`MKV`, 360p–4K) atau Audio saja (`MP3`/`M4A`/`Opus`).
+- [x] **Native Folder Picker** — Memilih lokasi penyimpanan menggunakan dialog folder bawaan OS.
+- [x] **Unduhan Asinkron & Progress Real-Time** — Menampilkan *progress bar*, persentase, kecepatan unduh, ukuran file, dan ETA tanpa membekukan UI.
+- [x] **Kontrol Proses** — Membatalkan unduhan dan menghentikan proses `yt-dlp`/`ffmpeg` secara bersih tanpa *orphan process*.
+- [x] **Deteksi Dependensi** — Memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` (*bundled* atau `PATH`) saat aplikasi dibuka.
 
 ### Fase 2 — Lanjutan (Roadmap)
 - [ ] **Antrean (Queue)** — Multi-URL dengan batas jumlah unduhan paralel yang dapat diatur.

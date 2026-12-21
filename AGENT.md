@@ -53,7 +53,7 @@ Setiap perubahan kode harus mematuhi batasan berikut:
 5. **Portabilitas Lintas Platform:** Gunakan `std::path::PathBuf` untuk path dan hindari ketergantungan pada perilaku khusus satu OS (target: Windows 10/11, Linux X11/Wayland, macOS 12+).
 
 ## 6. Struktur Proyek & Perintah Kerja
-Struktur saat ini (kerangka awal Rust edisi `2024` + `iced 0.14` siap untuk implementasi MVP):
+Struktur saat ini (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_json` + `rfd` + `reqwest`, **Fase 1 MVP `FR-01`–`FR-07` selesai**):
 
 ```text
 .
@@ -66,7 +66,11 @@ Struktur saat ini (kerangka awal Rust edisi `2024` + `iced 0.14` siap untuk impl
 │   ├── 01_SRS.md
 │   └── 02_Panduan_Git_Workflow.md
 └── src/
-    └── main.rs
+    ├── main.rs        # MVU Iced 0.14 (App, Message, update, view) + rfd folder picker
+    ├── deps.rs        # FR-07: Deteksi binary yt-dlp & ffmpeg (bundled / PATH)
+    ├── url.rs         # FR-01: Validasi URL & proteksi option injection
+    ├── metadata.rs    # FR-02 & FR-03: Parser JSON yt-dlp, format/resolusi, args builder, thumbnail fetch
+    └── download.rs    # FR-05 & FR-06: Progress parser, stderr classifier, async download stream (kill_on_drop)
 ```
 
 Perintah verifikasi standar sebelum commit ke `dev`:
@@ -75,5 +79,5 @@ Perintah verifikasi standar sebelum commit ke `dev`:
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
-cargo run
+cargo build --release
 ```
