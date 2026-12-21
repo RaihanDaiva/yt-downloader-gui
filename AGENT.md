@@ -26,11 +26,11 @@ Ikuti pembagian fase pada `docs/01_SRS.md`—selesaikan **Fase 1 (MVP)** terlebi
   6. Pembatalan (*cancel*) unduhan yang menghentikan proses `yt-dlp` secara bersih (`FR-06`).
   7. Deteksi binary `yt-dlp` dan `ffmpeg` (*managed* app-data, *bundled*, atau `PATH`), tampilkan versi `yt-dlp`, status *Up to date* / *Install* / *Update* langsung dari GUI (`FR-07`).
   - Bahasa antarmuka GUI: **Bahasa Inggris**.
-- **Aktif (v0.2 — `FR-08`, `FR-10`, `FR-11` + Redesign UI):**
+- **Aktif (v0.2 — `FR-08`, `FR-10`, `FR-11` + Redesign UI & Release CI):**
   - Antrean (*queue*) multi-URL dengan batas unduhan paralel yang dapat diatur (`FR-08`).
   - Riwayat unduhan persisten (`history.json`) & aksi cepat buka file/folder (`FR-10`).
-  - Pengaturan tema (*Dark/Light*), folder default, batas paralel, *rate limit* (`-r`), dan manajemen `yt-dlp` (`FR-11`).
-  - Desain UI 3 zona (Sidebar + Top URL Bar + Split Download/Active Queue, *pill chips* resolusi/format, ikon SVG).
+  - Pengaturan tema (*Dark/Light*), folder default, batas paralel, *rate limit* (`-r`), **Install `ffmpeg`**, serta **In-App Self-Updater** untuk Linux AppImage & Windows `.exe` (`FR-11`).
+  - Desain UI 3 zona responsif + aset ikon aplikasi + workflow rilis `.github/workflows/release.yml`.
 - **Lanjutan (Ditunda):**
   - Seleksi item *playlist* & unduh/embed subtitle (`FR-09`).
 
@@ -66,6 +66,9 @@ Struktur proyek (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_json
 ├── .gitignore
 ├── README.md
 ├── AGENT.md
+├── .github/
+│   └── workflows/
+│       └── release.yml        # CI build rilis Linux .AppImage (+ zsync) & Windows .exe
 ├── assets/
 │   ├── icon.svg               # Ikon vektor aplikasi (Linux AppImage / sumber aset)
 │   ├── icon.png               # Ikon 256x256 runtime window Iced (include_bytes!)
@@ -77,7 +80,8 @@ Struktur proyek (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_json
 │   └── perubahan SRS/
 └── src/
     ├── main.rs        # MVU Iced 0.14 (Sidebar, Download, Queue, History, Settings)
-    ├── deps.rs        # FR-07: Deteksi yt-dlp & ffmpeg, cek versi terbaru, & installer/updater
+    ├── deps.rs        # FR-07: Deteksi yt-dlp & ffmpeg, cek versi terbaru, & installer/updater yt-dlp & ffmpeg
+    ├── updater.rs     # FR-11: Cek rilis & self-updater aplikasi (Linux AppImage / Windows .exe)
     ├── url.rs         # FR-01: Validasi URL & proteksi option injection
     ├── metadata.rs    # FR-02 & FR-03: Parser JSON yt-dlp, format/resolusi, args builder, thumbnail fetch
     ├── download.rs    # FR-05 & FR-06: Progress parser, stderr classifier, async download stream (kill_on_drop)

@@ -15,12 +15,12 @@ Aplikasi desktop lintas platform (*cross-platform*) sebagai antarmuka grafis (*G
 - [x] **Native Folder Picker** — Memilih lokasi penyimpanan menggunakan dialog folder bawaan OS.
 - [x] **Unduhan Asinkron & Progress Real-Time** — Menampilkan *progress bar*, persentase, kecepatan unduh, ukuran file, dan ETA tanpa membekukan UI.
 - [x] **Kontrol Proses** — Membatalkan unduhan dan menghentikan proses `yt-dlp`/`ffmpeg` secara bersih tanpa *orphan process*.
-- [x] **Deteksi & Update Dependensi** — Memeriksa ketersediaan `yt-dlp` dan `ffmpeg` (*managed* / *bundled* / `PATH`), menampilkan versi `yt-dlp`, dan tombol **Update yt-dlp** langsung dari GUI (mengunduh binary resmi GitHub Releases + membersihkan cache).
+- [x] **Deteksi & Install/Update Dependensi** — Memeriksa `yt-dlp` dan `ffmpeg` (*managed* / *bundled* / `PATH`), menampilkan versi `yt-dlp`, serta tombol **Install / Update yt-dlp** dan **Install ffmpeg** langsung dari GUI.
 
 ### Fitur Aktif v0.2 (`FR-08`, `FR-10`, `FR-11` & Redesign UI)
 - [x] **Antrean (Queue)** — Multi-URL dengan batas jumlah unduhan paralel yang dapat diatur (1–5) dan panel *Active Queue*.
 - [x] **Riwayat & Aksi Cepat** — Menyimpan riwayat unduhan secara lokal (`history.json`) dengan tombol buka file atau buka folder tujuan.
-- [x] **Pengaturan & Tema** — Tema *Dark/Light*, folder default, batas unduhan paralel, batas kecepatan (*rate limit*), serta status *Install* / *Update* / *Up to date* untuk `yt-dlp`.
+- [x] **Pengaturan, Tema, & App Self-Update** — Tema *Dark/Light*, folder default, batas unduhan paralel, batas kecepatan (*rate limit*), serta pembaruan aplikasi otomatis langsung dari GUI (Linux `.AppImage` & Windows `.exe`).
 
 ### Roadmap Lanjutan
 - [ ] **Playlist & Subtitle (`FR-09`)** — Memilih video tertentu dari *playlist*, serta unduh/embed subtitle dan *thumbnail*.
@@ -52,6 +52,22 @@ Aplikasi menerapkan pola **MVU (*Model–View–Update*)** bawaan Iced dengan *w
 - **C Linker:** MSVC (Windows), `gcc` (Linux), atau Xcode Command Line Tools (macOS)
 - **Hardware Disarankan:** CPU quad-core+, RAM minimal 8 GB (disarankan 16 GB), ruang kosong minimal 5 GB untuk `target/`
 - **Binary Eksternal:** `yt-dlp`, `ffmpeg`, dan `ffprobe` di `PATH` untuk pengujian
+
+---
+
+## Unduh & Instalasi (End-User)
+
+Binary rilis ringan (~15–25 MB) tersedia otomatis di halaman [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases) setiap rilis tag `v*`:
+
+- **Linux (`yt-downloader-x86_64.AppImage`):**
+  ```bash
+  chmod +x yt-downloader-x86_64.AppImage
+  ./yt-downloader-x86_64.AppImage
+  ```
+  *(Mendukung pembaruan langsung dari menu **Settings → Application Update**, atau via Gear Lever / `AppImageUpdate`.)*
+- **Windows (`yt-downloader-x86_64.exe`):**
+  Unduh lalu jalankan langsung (tanpa perlu instalasi Rust). Jika muncul peringatan SmartScreen pada pembukaan pertama, klik **More info → Run anyway**.
+- **Dependensi `yt-dlp` & `ffmpeg`:** Jika belum terpasang di sistem Anda, cukup klik **Install yt-dlp** dan **Install ffmpeg** (pada banner peringatan atau menu **Settings**) langsung dari dalam aplikasi.
 
 ---
 

@@ -1,7 +1,7 @@
 # System Requirement Specification (SRS)
 **Nama Proyek:** YouTube Downloader Desktop (Rust + Iced + `yt-dlp`)  
-**Versi Dokumen:** 1.2  
-**Status:** Aktif (MVP + Redesign UI, Queue, History, Settings)  
+**Versi Dokumen:** 1.3  
+**Status:** Aktif (v0.2 — MVP + Redesign UI, Queue, History, Settings, Updater, CI Release)  
 
 ---
 
@@ -22,11 +22,11 @@ Pengembangan fitur dibagi menjadi dua fase: **MVP (Fase 1)** untuk fungsionalita
 | **FR-04** | Pemilihan Lokasi | Pengguna dapat memilih direktori penyimpanan file melalui dialog folder bawaan OS (*native file picker*). | MVP |
 | **FR-05** | Eksekusi & Progress | Sistem menjalankan unduhan secara *asynchronous* dan menampilkan *progress bar*, persentase, kecepatan unduh, ukuran file, serta estimasi waktu (*ETA*) secara *real-time*. | MVP |
 | **FR-06** | Kontrol Proses | Pengguna dapat membatalkan (*cancel*) unduhan yang sedang berjalan dan menghentikan proses `yt-dlp` terkait secara bersih. | MVP |
-| **FR-07** | Deteksi & Update Dependensi | Sistem memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` saat aplikasi dibuka (prioritas: folder data aplikasi *managed*, *bundled*, lalu `PATH` sistem), menampilkan versi `yt-dlp` aktif, memberi peringatan jika tidak ditemukan, serta menyediakan tombol **Update yt-dlp** langsung dari GUI (unduh binary resmi GitHub Releases + bersihkan cache). | MVP |
+| **FR-07** | Deteksi & Install/Update Dependensi | Sistem memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` saat aplikasi dibuka (prioritas: folder data aplikasi *managed*, *bundled*, lalu `PATH` sistem), menampilkan versi `yt-dlp` aktif, memberi peringatan jika tidak ditemukan, serta menyediakan tombol **Install / Update yt-dlp** dan **Install ffmpeg** langsung dari GUI (unduh binary resmi GitHub Releases ke folder data aplikasi + bersihkan cache). | MVP |
 | **FR-08** | Antrean (Queue) | Pengguna dapat menambahkan banyak URL sekaligus ke dalam daftar antrean dengan batas jumlah unduhan paralel yang bisa diatur (misalnya 1–5 bersamaan, default 3), disertai panel *Active Queue* dan halaman *Queue*. | Aktif (v0.2) |
 | **FR-09** | Dukungan Playlist & Subtitle | Pengguna dapat memilih video tertentu dari *playlist* serta mengunduh atau menyematkan (*embed*) subtitle dan *thumbnail*. | Lanjutan |
 | **FR-10** | Riwayat & Aksi Cepat | Sistem menyimpan riwayat unduhan secara lokal (`history.json`) dan menyediakan aksi cepat untuk langsung membuka file atau membuka folder tujuannya. | Aktif (v0.2) |
-| **FR-11** | Pengaturan & Update | Pengguna dapat mengubah tema (*Dark/Light*), folder *default*, batas unduhan paralel, batas kecepatan (*rate limit*), serta memantau/memasang/memperbarui binary `yt-dlp` langsung dari aplikasi. | Aktif (v0.2) |
+| **FR-11** | Pengaturan & App Self-Update | Pengguna dapat mengubah tema (*Dark/Light*), folder *default*, batas unduhan paralel, batas kecepatan (*rate limit*), memantau/memasang/memperbarui `yt-dlp` & `ffmpeg`, serta memeriksa dan memperbarui binary aplikasi sendiri langsung dari GUI (self-replace `$APPIMAGE` di Linux, rename `.old` di Windows `.exe`, dengan fallback ke halaman GitHub Releases). | Aktif (v0.2) |
 
 ---
 
@@ -75,5 +75,5 @@ Aplikasi menggunakan pola arsitektur **MVU (Model–View–Update)** bawaan Iced
 | **Prosesor (CPU)** | Quad-core atau lebih tinggi (mempercepat kompilasi Iced) | Dual-core 64-bit |
 | **Memori (RAM)** | Minimal 8 GB (disarankan 16 GB saat kompilasi *debug/release*) | Minimal 2 GB RAM kosong |
 | **Grafis (GPU)** | Mendukung Vulkan, DirectX 12, Metal, atau OpenGL | Mendukung akselerasi GPU dasar (Iced memiliki *fallback* CPU via `tiny-skia`) |
-| **Penyimpanan** | Minimal 5 GB kosong (untuk folder `target/` hasil kompilasi) | ~150 MB untuk aplikasi & *bundle* `ffmpeg`/`yt-dlp`, ditambah ruang video |
+| **Penyimpanan** | Minimal 5 GB kosong (untuk folder `target/` hasil kompilasi) | ~25 MB untuk binary aplikasi ringan (`.AppImage` / `.exe`), ditambah ~150 MB bila mengunduh `yt-dlp` & `ffmpeg` dari GUI + ruang video |
 | **Jaringan** | Koneksi internet (unduh crate dari `crates.io` dan pengujian) | Koneksi internet aktif |
