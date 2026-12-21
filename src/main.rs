@@ -1,4 +1,5 @@
 mod deps;
+mod metadata;
 mod url;
 
 use iced::widget::{center, text};
