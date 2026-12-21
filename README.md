@@ -15,13 +15,13 @@ Aplikasi desktop lintas platform (*cross-platform*) sebagai antarmuka grafis (*G
 - [x] **Native Folder Picker** — Memilih lokasi penyimpanan menggunakan dialog folder bawaan OS.
 - [x] **Unduhan Asinkron & Progress Real-Time** — Menampilkan *progress bar*, persentase, kecepatan unduh, ukuran file, dan ETA tanpa membekukan UI.
 - [x] **Kontrol Proses** — Membatalkan unduhan dan menghentikan proses `yt-dlp`/`ffmpeg` secara bersih tanpa *orphan process*.
-- [x] **Deteksi Dependensi** — Memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` (*bundled* atau `PATH`) saat aplikasi dibuka.
+- [x] **Deteksi & Update Dependensi** — Memeriksa ketersediaan `yt-dlp` dan `ffmpeg` (*managed* / *bundled* / `PATH`), menampilkan versi `yt-dlp`, dan tombol **Update yt-dlp** langsung dari GUI (mengunduh binary resmi GitHub Releases + membersihkan cache).
 
 ### Fase 2 — Lanjutan (Roadmap)
 - [ ] **Antrean (Queue)** — Multi-URL dengan batas jumlah unduhan paralel yang dapat diatur.
 - [ ] **Playlist & Subtitle** — Memilih video tertentu dari *playlist*, serta unduh/embed subtitle dan *thumbnail*.
 - [ ] **Riwayat & Aksi Cepat** — Menyimpan riwayat unduhan dengan tombol buka file atau buka folder tujuan.
-- [ ] **Pengaturan & Auto-Update** — Tema *Light/Dark*, folder default, batas kecepatan (*rate limit*), dan pembaruan binary `yt-dlp` langsung dari aplikasi.
+- [ ] **Pengaturan Lanjutan** — Tema *Light/Dark*, folder default, batas kecepatan (*rate limit*), dan cek pembaruan otomatis berkala.
 
 ---
 

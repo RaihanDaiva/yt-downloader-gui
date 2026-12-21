@@ -24,7 +24,8 @@ Ikuti pembagian fase pada `docs/01_SRS.md`—selesaikan **Fase 1 (MVP)** terlebi
   4. Pemilihan folder tujuan dengan *native file picker* (`FR-04`).
   5. Unduhan asinkron dengan *progress bar*, persentase, kecepatan, ukuran file, dan ETA *real-time* (`FR-05`).
   6. Pembatalan (*cancel*) unduhan yang menghentikan proses `yt-dlp` secara bersih (`FR-06`).
-  7. Deteksi binary `yt-dlp` dan `ffmpeg` (*bundled* atau `PATH`) saat startup beserta peringatan jika tidak tersedia (`FR-07`).
+  7. Deteksi binary `yt-dlp` dan `ffmpeg` (*managed* app-data, *bundled*, atau `PATH`), tampilkan versi `yt-dlp`, peringatan jika tidak tersedia, serta tombol **Update yt-dlp** langsung dari GUI (`FR-07`).
+  - Bahasa antarmuka GUI: **Bahasa Inggris**.
 - **Fase 2 — Lanjutan (`FR-08`–`FR-11`):**
   - Antrean (*queue*) dengan batas unduhan paralel (`FR-08`).
   - Seleksi item *playlist*, unduh/embed subtitle & thumbnail (`FR-09`).
@@ -67,7 +68,7 @@ Struktur saat ini (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_js
 │   └── 02_Panduan_Git_Workflow.md
 └── src/
     ├── main.rs        # MVU Iced 0.14 (App, Message, update, view) + rfd folder picker
-    ├── deps.rs        # FR-07: Deteksi binary yt-dlp & ffmpeg (bundled / PATH)
+    ├── deps.rs        # FR-07: Deteksi yt-dlp & ffmpeg (managed / bundled / PATH), cek versi, & updater GitHub Releases
     ├── url.rs         # FR-01: Validasi URL & proteksi option injection
     ├── metadata.rs    # FR-02 & FR-03: Parser JSON yt-dlp, format/resolusi, args builder, thumbnail fetch
     └── download.rs    # FR-05 & FR-06: Progress parser, stderr classifier, async download stream (kill_on_drop)

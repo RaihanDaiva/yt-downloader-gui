@@ -1,7 +1,7 @@
 # System Requirement Specification (SRS)
 **Nama Proyek:** YouTube Downloader Desktop (Rust + Iced + `yt-dlp`)  
-**Versi Dokumen:** 1.0  
-**Status:** Draft Final  
+**Versi Dokumen:** 1.1  
+**Status:** Aktif (MVP Terimplementasi)  
 
 ---
 
@@ -22,11 +22,11 @@ Pengembangan fitur dibagi menjadi dua fase: **MVP (Fase 1)** untuk fungsionalita
 | **FR-04** | Pemilihan Lokasi | Pengguna dapat memilih direktori penyimpanan file melalui dialog folder bawaan OS (*native file picker*). | MVP |
 | **FR-05** | Eksekusi & Progress | Sistem menjalankan unduhan secara *asynchronous* dan menampilkan *progress bar*, persentase, kecepatan unduh, ukuran file, serta estimasi waktu (*ETA*) secara *real-time*. | MVP |
 | **FR-06** | Kontrol Proses | Pengguna dapat membatalkan (*cancel*) unduhan yang sedang berjalan dan menghentikan proses `yt-dlp` terkait secara bersih. | MVP |
-| **FR-07** | Deteksi Dependensi | Sistem memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` saat aplikasi dibuka (baik versi *bundled* maupun di `PATH` sistem) dan memberi peringatan jika tidak ditemukan. | MVP |
+| **FR-07** | Deteksi & Update Dependensi | Sistem memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` saat aplikasi dibuka (prioritas: folder data aplikasi *managed*, *bundled*, lalu `PATH` sistem), menampilkan versi `yt-dlp` aktif, memberi peringatan jika tidak ditemukan, serta menyediakan tombol **Update yt-dlp** langsung dari GUI (unduh binary resmi GitHub Releases + bersihkan cache). | MVP |
 | **FR-08** | Antrean (Queue) | Pengguna dapat menambahkan banyak URL sekaligus ke dalam daftar antrean dengan batas jumlah unduhan paralel yang bisa diatur (misalnya maksimal 3 bersamaan). | Lanjutan |
 | **FR-09** | Dukungan Playlist & Subtitle | Pengguna dapat memilih video tertentu dari *playlist* serta mengunduh atau menyematkan (*embed*) subtitle dan *thumbnail*. | Lanjutan |
 | **FR-10** | Riwayat & Aksi Cepat | Sistem menyimpan riwayat unduhan dan menyediakan tombol untuk langsung membuka file atau membuka folder tujuannya. | Lanjutan |
-| **FR-11** | Pengaturan & Auto-Update | Pengguna dapat mengubah tema (*Light/Dark*), folder *default*, batas kecepatan (*rate limit*), serta memperbarui binary `yt-dlp` langsung dari aplikasi. | Lanjutan |
+| **FR-11** | Pengaturan Lanjutan | Pengguna dapat mengubah tema (*Light/Dark*), folder *default*, batas kecepatan (*rate limit*), serta pemeriksaan pembaruan `yt-dlp` otomatis berkala. | Lanjutan |
 
 ---
 
