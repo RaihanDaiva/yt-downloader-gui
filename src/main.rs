@@ -1,14 +1,17 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod deps;
 mod download;
 mod icons;
 mod metadata;
 mod storage;
 mod theme;
+mod updater;
 mod url;
 
 use crate::deps::{
     Dependencies, detect_dependencies, fetch_latest_yt_dlp_version, get_yt_dlp_version,
-    is_up_to_date, update_yt_dlp,
+    install_ffmpeg, is_up_to_date, managed_bin_dir, update_yt_dlp,
 };
 use crate::download::{
     DownloadEvent, DownloadProgress, classify_stderr_error, download_stream, format_bytes,
@@ -19,10 +22,15 @@ use crate::metadata::{
     build_download_args, fetch_metadata, fetch_thumbnail, format_duration,
 };
 use crate::storage::{
-    AppSettings, AppTheme, HistoryEntry, load_history, load_settings, open_path, save_history,
-    save_settings, validate_rate_limit,
+    AppSettings, AppTheme, HistoryEntry, load_history, load_settings, open_path, open_url,
+    save_history, save_settings, validate_rate_limit,
 };
 use crate::theme::Palette;
+use crate::updater::{
+    CURRENT_VERSION, RELEASES_PAGE_URL, UpdateTarget, cleanup_old_windows_binary,
+    detect_update_target, fetch_latest_app_version, install_app_update, is_newer_version,
+    restart_app,
+};
 use crate::url::validate_url;
 use iced::clipboard;
 use iced::font::{Font, Weight};
@@ -191,6 +199,14 @@ struct App {
     latest_yt_dlp_version: Option<String>,
     is_updating_yt_dlp: bool,
     update_status: Option<Result<String, String>>,
+    is_installing_ffmpeg: bool,
+    ffmpeg_status: Option<Result<String, String>>,
+
+    app_update_target: UpdateTarget,
+    latest_app_version: Option<String>,
+    is_updating_app: bool,
+    app_updated_version: Option<String>,
+    app_update_error: Option<String>,
 
     url_input: String,
     is_fetching: bool,
@@ -218,6 +234,13 @@ enum Message {
     LatestYtDlpVersionLoaded(Option<String>),
     UpdateYtDlpPressed,
     YtDlpUpdated(Result<(PathBuf, String), String>),
+    InstallFfmpegPressed,
+    FfmpegInstalled(Result<PathBuf, String>),
+    LatestAppVersionLoaded(Option<String>),
+    UpdateAppPressed,
+    AppUpdated(Result<String, String>),
+    RestartAppPressed,
+    OpenUrlPressed(String),
 
     UrlChanged(String),
     PasteClipboardPressed,
@@ -254,8 +277,10 @@ enum Message {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
+        cleanup_old_windows_binary();
         let settings = load_settings();
         let history = load_history();
+        let next_item_id = history.iter().map(|h| h.id).max().unwrap_or(0) + 1;
         let output_dir = settings.default_output_dir.clone();
 
         let app = Self {
@@ -264,13 +289,20 @@ impl App {
             rate_limit_error: None,
             history,
             queue: Vec::new(),
-            next_item_id: 1,
+            next_item_id,
             deps: Dependencies::default(),
             deps_checked: false,
             yt_dlp_version: None,
             latest_yt_dlp_version: None,
             is_updating_yt_dlp: false,
             update_status: None,
+            is_installing_ffmpeg: false,
+            ffmpeg_status: None,
+            app_update_target: detect_update_target(),
+            latest_app_version: None,
+            is_updating_app: false,
+            app_updated_version: None,
+            app_update_error: None,
             url_input: String::new(),
             is_fetching: false,
             fetch_job_id: 0,
@@ -287,14 +319,17 @@ impl App {
             persist_to_disk: true,
         };
 
-        let task = Task::perform(
-            async {
-                tokio::task::spawn_blocking(detect_dependencies)
-                    .await
-                    .unwrap_or_else(|_| detect_dependencies())
-            },
-            Message::DepsDetected,
-        );
+        let task = Task::batch([
+            Task::perform(
+                async {
+                    tokio::task::spawn_blocking(detect_dependencies)
+                        .await
+                        .unwrap_or_else(|_| detect_dependencies())
+                },
+                Message::DepsDetected,
+            ),
+            Task::perform(fetch_latest_app_version(), Message::LatestAppVersionLoaded),
+        ]);
 
         (app, task)
     }
@@ -324,6 +359,13 @@ impl App {
             latest_yt_dlp_version: None,
             is_updating_yt_dlp: false,
             update_status: None,
+            is_installing_ffmpeg: false,
+            ffmpeg_status: None,
+            app_update_target: UpdateTarget::ManualReleasePage,
+            latest_app_version: None,
+            is_updating_app: false,
+            app_updated_version: None,
+            app_update_error: None,
             url_input: String::new(),
             is_fetching: false,
             fetch_job_id: 0,
@@ -361,6 +403,14 @@ impl App {
                 (Some(installed), Some(latest)) => is_up_to_date(installed, latest),
                 _ => false,
             }
+    }
+
+    fn has_app_update(&self) -> bool {
+        self.app_updated_version.is_none()
+            && self
+                .latest_app_version
+                .as_deref()
+                .is_some_and(|latest| is_newer_version(CURRENT_VERSION, latest))
     }
 
     fn persist_settings(&self) {
@@ -472,6 +522,85 @@ impl App {
                     Err(err) => {
                         self.update_status = Some(Err(err));
                     }
+                }
+                Task::none()
+            }
+            Message::InstallFfmpegPressed => {
+                if self.is_installing_ffmpeg || self.active_download_count() > 0 {
+                    return Task::none();
+                }
+                self.is_installing_ffmpeg = true;
+                self.ffmpeg_status = None;
+                Task::perform(install_ffmpeg(), Message::FfmpegInstalled)
+            }
+            Message::FfmpegInstalled(result) => {
+                self.is_installing_ffmpeg = false;
+                match result {
+                    Ok(path) => {
+                        self.deps.ffmpeg = Some(path);
+                        self.ffmpeg_status = Some(Ok(
+                            "ffmpeg installed successfully (HD merging & audio conversion ready)."
+                                .to_string(),
+                        ));
+                    }
+                    Err(err) => {
+                        self.ffmpeg_status = Some(Err(err));
+                    }
+                }
+                Task::none()
+            }
+            Message::LatestAppVersionLoaded(ver) => {
+                if ver.is_some() {
+                    self.latest_app_version = ver;
+                }
+                Task::none()
+            }
+            Message::UpdateAppPressed => {
+                if self.is_updating_app || self.active_download_count() > 0 {
+                    return Task::none();
+                }
+                let version = self
+                    .latest_app_version
+                    .clone()
+                    .unwrap_or_else(|| "latest".to_string());
+                match self.app_update_target.clone() {
+                    UpdateTarget::SelfReplace(target) => {
+                        self.is_updating_app = true;
+                        self.app_update_error = None;
+                        Task::perform(install_app_update(target, version), Message::AppUpdated)
+                    }
+                    UpdateTarget::ManualReleasePage => {
+                        if let Err(err) = open_url(RELEASES_PAGE_URL) {
+                            self.action_notice = Some(err);
+                        }
+                        Task::none()
+                    }
+                }
+            }
+            Message::AppUpdated(result) => {
+                self.is_updating_app = false;
+                match result {
+                    Ok(ver) => {
+                        self.app_updated_version = Some(ver);
+                        self.app_update_error = None;
+                    }
+                    Err(err) => {
+                        self.app_update_error = Some(err);
+                    }
+                }
+                Task::none()
+            }
+            Message::RestartAppPressed => {
+                if let UpdateTarget::SelfReplace(target) = &self.app_update_target
+                    && let Err(err) = restart_app(target)
+                {
+                    self.app_update_error = Some(err);
+                }
+                Task::none()
+            }
+            Message::OpenUrlPressed(url) => {
+                if let Err(err) = open_url(&url) {
+                    self.action_notice = Some(err);
                 }
                 Task::none()
             }
@@ -617,6 +746,13 @@ impl App {
                 if self.deps.yt_dlp.is_none() {
                     self.error_message =
                         Some("yt-dlp binary not found. Click 'Install yt-dlp' first.".to_string());
+                    return Task::none();
+                }
+                if matches!(self.mode, DownloadMode::AudioOnly) && self.deps.ffmpeg.is_none() {
+                    self.error_message = Some(
+                        "Audio conversion requires ffmpeg. Click 'Install ffmpeg' first."
+                            .to_string(),
+                    );
                     return Task::none();
                 }
 
@@ -934,13 +1070,11 @@ impl App {
                     }
                 ),
                 None,
-                false,
+                self.has_app_update() || self.app_updated_version.is_some(),
             ),
         ]
         .spacing(6)
         .width(Length::Fill);
-
-        let yt_dlp_footer = self.view_sidebar_yt_dlp_pill(p);
 
         let inner = column![
             Space::new().height(10),
@@ -948,7 +1082,6 @@ impl App {
             Space::new().height(22),
             nav,
             Space::new().height(Length::Fill),
-            yt_dlp_footer,
         ]
         .padding(Padding::from([16, 14]))
         .width(Length::Fixed(m.sidebar_width))
@@ -987,7 +1120,7 @@ impl App {
                     .padding([2, 7])
                     .style(move |_| theme::badge_pill(p)),
             );
-        } else if active && show_active_dot {
+        } else if (active && show_active_dot) || (tab == ActiveTab::Settings && show_active_dot) {
             r = r.push(
                 container(Space::new().width(7).height(7)).style(move |_| theme::dot(p.accent)),
             );
@@ -999,112 +1132,6 @@ impl App {
             .style(theme::nav_button(p, active))
             .on_press(Message::TabSelected(tab))
             .into()
-    }
-
-    fn view_sidebar_yt_dlp_pill(&self, p: Palette) -> Element<'_, Message> {
-        if !self.deps_checked {
-            return container(
-                row![
-                    container(Space::new().width(7).height(7))
-                        .style(move |_| theme::dot(p.text_muted)),
-                    text("Checking yt-dlp...").size(12).color(p.text_muted),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )
-            .padding([8, 10])
-            .width(Length::Fill)
-            .style(move |_| theme::card(p, 8.0))
-            .into();
-        }
-
-        if self.is_updating_yt_dlp {
-            let label = if self.deps.yt_dlp.is_none() {
-                "Installing yt-dlp..."
-            } else {
-                "Updating yt-dlp..."
-            };
-            return container(
-                row![
-                    container(Space::new().width(7).height(7))
-                        .style(move |_| theme::dot(p.warning)),
-                    text(label).size(12).color(p.text_primary),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )
-            .padding([8, 10])
-            .width(Length::Fill)
-            .style(move |_| theme::card(p, 8.0))
-            .into();
-        }
-
-        if self.deps.yt_dlp.is_none() {
-            return button(
-                row![
-                    container(Space::new().width(7).height(7))
-                        .style(move |_| theme::dot(Color::WHITE)),
-                    text("Install yt-dlp").size(12).color(Color::WHITE),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )
-            .padding([8, 10])
-            .width(Length::Fill)
-            .style(theme::cta_button(p))
-            .on_press(Message::UpdateYtDlpPressed)
-            .into();
-        }
-
-        let ver = self.yt_dlp_version.as_deref().unwrap_or("installed");
-
-        if self.is_yt_dlp_up_to_date() {
-            return container(
-                column![
-                    row![
-                        container(Space::new().width(7).height(7))
-                            .style(move |_| theme::dot(p.success)),
-                        text(format!("yt-dlp {ver}")).size(12).color(p.text_muted),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                    text("Up to date").size(11).color(p.success),
-                ]
-                .spacing(2),
-            )
-            .padding([8, 10])
-            .width(Length::Fill)
-            .style(move |_| theme::card(p, 8.0))
-            .into();
-        }
-
-        let (dot_color, sub_label) = match &self.latest_yt_dlp_version {
-            Some(latest) => (p.accent, format!("Update to {latest}")),
-            None => (p.warning, "Update yt-dlp".to_string()),
-        };
-
-        let btn = button(
-            column![
-                row![
-                    container(Space::new().width(7).height(7))
-                        .style(move |_| theme::dot(dot_color)),
-                    text(format!("yt-dlp {ver}")).size(12).color(p.text_primary),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-                text(sub_label).size(11).color(dot_color),
-            ]
-            .spacing(2),
-        )
-        .padding([8, 10])
-        .width(Length::Fill)
-        .style(theme::chip_button(p, self.latest_yt_dlp_version.is_some()));
-
-        if self.active_download_count() > 0 || self.is_fetching {
-            btn.into()
-        } else {
-            btn.on_press(Message::UpdateYtDlpPressed).into()
-        }
     }
 
     fn view_top_url_bar(&self, p: Palette, m: LayoutMetrics) -> Element<'_, Message> {
@@ -1169,11 +1196,64 @@ impl App {
         if self.deps_checked
             && let Some(warning) = self.deps.missing_warning()
         {
+            let mut actions = row![].spacing(8).align_y(Alignment::Center);
+
+            if self.deps.yt_dlp.is_none() {
+                let btn = if self.is_updating_yt_dlp {
+                    button(text("Installing yt-dlp...").size(12))
+                        .padding([6, 10])
+                        .style(theme::subtle_button(p))
+                } else {
+                    let b = button(text("Install yt-dlp").size(12).font(BOLD_FONT))
+                        .padding([6, 12])
+                        .style(theme::cta_button(p));
+                    if self.active_download_count() > 0 || self.is_fetching {
+                        b
+                    } else {
+                        b.on_press(Message::UpdateYtDlpPressed)
+                    }
+                };
+                actions = actions.push(btn);
+            }
+
+            if self.deps.ffmpeg.is_none() {
+                let btn = if self.is_installing_ffmpeg {
+                    button(text("Installing ffmpeg...").size(12))
+                        .padding([6, 10])
+                        .style(theme::subtle_button(p))
+                } else {
+                    let b = button(text("Install ffmpeg").size(12).font(BOLD_FONT))
+                        .padding([6, 12])
+                        .style(theme::cta_button(p));
+                    if self.active_download_count() > 0 {
+                        b
+                    } else {
+                        b.on_press(Message::InstallFfmpegPressed)
+                    }
+                };
+                actions = actions.push(btn);
+            }
+
+            let banner_body = column![text(warning).size(12).color(p.warning), actions].spacing(8);
+
             col = col.push(
-                container(text(warning).size(12).color(p.warning))
+                container(banner_body)
                     .padding([10, 12])
                     .width(Length::Fill)
                     .style(move |_| theme::status_banner(p, p.warning)),
+            );
+        }
+
+        if let Some(status) = &self.ffmpeg_status {
+            let (msg, color) = match status {
+                Ok(ok) => (ok.as_str(), p.success),
+                Err(err) => (err.as_str(), p.danger),
+            };
+            col = col.push(
+                container(text(msg).size(12).color(color))
+                    .padding([10, 12])
+                    .width(Length::Fill)
+                    .style(move |_| theme::status_banner(p, color)),
             );
         }
 
@@ -1799,7 +1879,7 @@ impl App {
         let mut col = column![header, self.view_banners(p)]
             .spacing(14)
             .padding(m.page_padding)
-            .max_width(960.0);
+            .width(Length::Fixed(m.content_max_width));
 
         if self.queue.is_empty() {
             col = col.push(
@@ -1852,7 +1932,7 @@ impl App {
         let mut col = column![header, self.view_banners(p)]
             .spacing(12)
             .padding(m.page_padding)
-            .max_width(960.0);
+            .width(Length::Fixed(m.content_max_width));
 
         if self.history.is_empty() {
             col = col.push(
@@ -2094,43 +2174,32 @@ impl App {
             .width(Length::Fill)
             .style(move |_| theme::card(p, 12.0));
 
-        // Dependencies card
-        let yt_dlp_path = self
-            .deps
-            .yt_dlp
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Not found".to_string());
-        let ffmpeg_path = self
-            .deps
-            .ffmpeg
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Not found".to_string());
+        // Media binary status tiles: yt-dlp & ffmpeg (2 columns on desktop, stacked when compact)
+        let managed_dir = managed_bin_dir();
 
-        let dep_action: Element<'_, Message> = if self.is_updating_yt_dlp {
-            button(text("Updating yt-dlp...").size(13))
-                .padding([8, 14])
+        let yt_dlp_action: Element<'_, Message> = if self.is_updating_yt_dlp {
+            button(text("Updating...").size(12))
+                .padding([5, 10])
                 .style(theme::subtle_button(p))
                 .into()
         } else if self.deps.yt_dlp.is_none() {
-            button(text("Install yt-dlp").size(13).font(BOLD_FONT))
-                .padding([8, 14])
+            button(text("Install yt-dlp").size(12).font(BOLD_FONT))
+                .padding([5, 12])
                 .style(theme::cta_button(p))
                 .on_press(Message::UpdateYtDlpPressed)
                 .into()
         } else if self.is_yt_dlp_up_to_date() {
-            container(text("Up to date").size(12).color(p.success))
-                .padding([6, 12])
+            container(text("Up to date").size(11).color(p.success))
+                .padding([4, 10])
                 .style(move |_| theme::status_banner(p, p.success))
                 .into()
         } else {
             let label = match &self.latest_yt_dlp_version {
-                Some(v) => format!("Update yt-dlp to {v}"),
-                None => "Update yt-dlp".to_string(),
+                Some(v) => format!("Update to {v}"),
+                None => "Update".to_string(),
             };
-            let b = button(text(label).size(13).font(BOLD_FONT))
-                .padding([8, 14])
+            let b = button(text(label).size(12).font(BOLD_FONT))
+                .padding([5, 12])
                 .style(theme::cta_button(p));
             if self.active_download_count() > 0 || self.is_fetching {
                 b.into()
@@ -2139,32 +2208,194 @@ impl App {
             }
         };
 
-        let deps_info = column![
-            text("Media Binaries")
+        let yt_dlp_dot = if self.deps.yt_dlp.is_some() {
+            p.success
+        } else {
+            p.warning
+        };
+        let yt_dlp_sub = match (&self.deps.yt_dlp, &self.yt_dlp_version) {
+            (Some(_), Some(ver)) => format!("Version {ver}"),
+            (Some(_), None) => "Installed".to_string(),
+            (None, _) => "Not installed — required to fetch & download".to_string(),
+        };
+        let mut yt_dlp_col = column![
+            row![
+                container(Space::new().width(7).height(7)).style(move |_| theme::dot(yt_dlp_dot)),
+                text("yt-dlp")
+                    .size(14)
+                    .font(BOLD_FONT)
+                    .color(p.text_primary),
+                Space::new().width(Length::Fill),
+                yt_dlp_action,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(yt_dlp_sub).size(12).color(p.text_muted),
+        ]
+        .spacing(6);
+
+        if let Some(path) = &self.deps.yt_dlp {
+            yt_dlp_col = yt_dlp_col.push(
+                text(path.to_string_lossy().into_owned())
+                    .size(11)
+                    .color(p.text_muted),
+            );
+        }
+
+        let yt_dlp_card = container(yt_dlp_col)
+            .padding(16)
+            .style(move |_| theme::card(p, 12.0));
+
+        let ffmpeg_action: Element<'_, Message> = if self.is_installing_ffmpeg {
+            button(text("Installing...").size(12))
+                .padding([5, 10])
+                .style(theme::subtle_button(p))
+                .into()
+        } else if self.deps.ffmpeg.is_some() {
+            container(text("Installed").size(11).color(p.success))
+                .padding([4, 10])
+                .style(move |_| theme::status_banner(p, p.success))
+                .into()
+        } else {
+            let b = button(text("Install ffmpeg").size(12).font(BOLD_FONT))
+                .padding([5, 12])
+                .style(theme::cta_button(p));
+            if self.active_download_count() > 0 {
+                b.into()
+            } else {
+                b.on_press(Message::InstallFfmpegPressed).into()
+            }
+        };
+
+        let ffmpeg_dot = if self.deps.ffmpeg.is_some() {
+            p.success
+        } else {
+            p.warning
+        };
+        let ffmpeg_sub = match (&self.deps.ffmpeg, managed_dir.as_deref()) {
+            (Some(path), Some(dir)) if path.starts_with(dir) => "Managed binary",
+            (Some(_), _) => "System binary",
+            (None, _) => "Not installed — needed for HD & audio",
+        };
+        let mut ffmpeg_col = column![
+            row![
+                container(Space::new().width(7).height(7)).style(move |_| theme::dot(ffmpeg_dot)),
+                text("ffmpeg")
+                    .size(14)
+                    .font(BOLD_FONT)
+                    .color(p.text_primary),
+                Space::new().width(Length::Fill),
+                ffmpeg_action,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(ffmpeg_sub).size(12).color(p.text_muted),
+        ]
+        .spacing(6);
+
+        if let Some(path) = &self.deps.ffmpeg {
+            ffmpeg_col = ffmpeg_col.push(
+                text(path.to_string_lossy().into_owned())
+                    .size(11)
+                    .color(p.text_muted),
+            );
+        }
+
+        let ffmpeg_card = container(ffmpeg_col)
+            .padding(16)
+            .style(move |_| theme::card(p, 12.0));
+
+        let deps_card: Element<'_, Message> = if m.compact_settings {
+            column![
+                yt_dlp_card.width(Length::Fill),
+                ffmpeg_card.width(Length::Fill),
+            ]
+            .spacing(12)
+            .into()
+        } else {
+            row![
+                yt_dlp_card.width(Length::FillPortion(1)),
+                ffmpeg_card.width(Length::FillPortion(1)),
+            ]
+            .spacing(14)
+            .into()
+        };
+
+        // Application Update card
+        let app_update_action: Element<'_, Message> = if let Some(ver) = &self.app_updated_version {
+            row![
+                text(format!("Updated to v{ver}")).size(12).color(p.success),
+                button(text("Restart Now").size(13).font(BOLD_FONT))
+                    .padding([8, 14])
+                    .style(theme::cta_button(p))
+                    .on_press(Message::RestartAppPressed),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+        } else if self.is_updating_app {
+            button(text("Updating app...").size(13))
+                .padding([8, 14])
+                .style(theme::subtle_button(p))
+                .into()
+        } else if self.has_app_update() {
+            let latest = self.latest_app_version.as_deref().unwrap_or("latest");
+            let label = match self.app_update_target {
+                UpdateTarget::SelfReplace(_) => format!("Update to v{latest}"),
+                UpdateTarget::ManualReleasePage => format!("Download v{latest}"),
+            };
+            let b = button(text(label).size(13).font(BOLD_FONT))
+                .padding([8, 14])
+                .style(theme::cta_button(p));
+            if self.active_download_count() > 0 {
+                b.into()
+            } else {
+                b.on_press(Message::UpdateAppPressed).into()
+            }
+        } else if self.latest_app_version.is_some() {
+            container(text("Up to date").size(12).color(p.success))
+                .padding([6, 12])
+                .style(move |_| theme::status_banner(p, p.success))
+                .into()
+        } else {
+            button(text("Releases").size(12))
+                .padding([7, 12])
+                .style(theme::subtle_button(p))
+                .on_press(Message::OpenUrlPressed(RELEASES_PAGE_URL.to_string()))
+                .into()
+        };
+
+        let mut app_info = column![
+            text("Application Update")
                 .size(14)
                 .font(BOLD_FONT)
                 .color(p.text_primary),
-            text(format!(
-                "yt-dlp ({}): {yt_dlp_path}",
-                self.yt_dlp_version.as_deref().unwrap_or("unknown")
-            ))
-            .size(12)
-            .color(p.text_muted),
-            text(format!("ffmpeg: {ffmpeg_path}"))
+            text(format!("Installed version: v{CURRENT_VERSION}"))
                 .size(12)
                 .color(p.text_muted),
         ]
         .spacing(4);
 
-        let deps_body: Element<'_, Message> = if m.compact_settings {
-            column![deps_info, dep_action].spacing(10).into()
+        if let Some(err) = &self.app_update_error {
+            app_info = app_info.push(text(err).size(12).color(p.danger));
+            app_info = app_info.push(
+                button(text("Open Release Page").size(12))
+                    .padding([6, 10])
+                    .style(theme::subtle_button(p))
+                    .on_press(Message::OpenUrlPressed(RELEASES_PAGE_URL.to_string())),
+            );
+        }
+
+        let app_update_body: Element<'_, Message> = if m.compact_settings {
+            column![app_info, app_update_action].spacing(10).into()
         } else {
-            row![deps_info.width(Length::Fill), dep_action]
+            row![app_info.width(Length::Fill), app_update_action]
+                .spacing(10)
                 .align_y(Alignment::Center)
                 .into()
         };
 
-        let deps_card = container(deps_body)
+        let app_update_card = container(app_update_body)
             .padding(16)
             .width(Length::Fill)
             .style(move |_| theme::card(p, 12.0));
@@ -2177,10 +2408,11 @@ impl App {
             parallel_card,
             rate_card,
             deps_card,
+            app_update_card,
         ]
         .spacing(14)
         .padding(m.page_padding)
-        .max_width(820.0);
+        .width(Length::Fixed(m.content_max_width));
 
         scrollable(container(col).width(Length::Fill).center_x(Length::Fill))
             .width(Length::Fill)
@@ -2380,5 +2612,52 @@ mod tests {
     #[test]
     fn loads_embedded_window_icon() {
         assert!(load_window_icon().is_some());
+    }
+
+    #[test]
+    fn ffmpeg_install_updates_dependency_and_clears_warning() {
+        let mut app = App::test_ready();
+        app.deps.ffmpeg = None;
+        app.is_installing_ffmpeg = true;
+        assert!(app.deps.missing_warning().is_some());
+
+        let path = PathBuf::from("/home/user/.local/share/yt-downloader/bin/ffmpeg");
+        let _ = app.update(Message::FfmpegInstalled(Ok(path.clone())));
+        assert!(!app.is_installing_ffmpeg);
+        assert_eq!(app.deps.ffmpeg, Some(path));
+        assert!(app.deps.missing_warning().is_none());
+        assert!(matches!(app.ffmpeg_status, Some(Ok(_))));
+    }
+
+    #[test]
+    fn app_update_state_tracks_newer_version_and_completion() {
+        let mut app = App::test_ready();
+        assert!(!app.has_app_update());
+
+        let _ = app.update(Message::LatestAppVersionLoaded(Some("9.9.9".to_string())));
+        assert!(app.has_app_update());
+
+        app.is_updating_app = true;
+        let _ = app.update(Message::AppUpdated(Ok("9.9.9".to_string())));
+        assert!(!app.is_updating_app);
+        assert_eq!(app.app_updated_version.as_deref(), Some("9.9.9"));
+        assert!(!app.has_app_update());
+    }
+
+    #[test]
+    fn audio_download_requires_ffmpeg_before_enqueueing() {
+        let mut app = App::test_ready();
+        app.deps.ffmpeg = None;
+        app.url_input = "https://youtu.be/abc".to_string();
+        app.metadata = Some(sample_meta("Track"));
+        app.mode = DownloadMode::AudioOnly;
+
+        let _ = app.update(Message::DownloadNowPressed);
+        assert!(app.queue.is_empty());
+        assert!(
+            app.error_message
+                .as_deref()
+                .is_some_and(|m| m.contains("ffmpeg"))
+        );
     }
 }

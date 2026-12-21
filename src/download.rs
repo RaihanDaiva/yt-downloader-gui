@@ -26,6 +26,15 @@ pub(crate) fn configure_process_group(_cmd: &mut Command) {
     // shortcut: Windows grandchild ffmpeg cleanup relies on kill_on_drop; add Win32 Job Object when bundling Windows release
 }
 
+#[cfg(windows)]
+pub(crate) fn hide_console_window(cmd: &mut Command) {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+pub(crate) fn hide_console_window(_cmd: &mut Command) {}
+
 pub(crate) struct ProcessGroupGuard {
     #[cfg(unix)]
     pgid: Option<i32>,
@@ -307,6 +316,7 @@ pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item
                 .stderr(Stdio::piped())
                 .kill_on_drop(true);
             configure_process_group(&mut cmd);
+            hide_console_window(&mut cmd);
 
             let mut child = match cmd.spawn() {
                 Ok(c) => c,

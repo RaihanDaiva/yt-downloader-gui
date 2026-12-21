@@ -1,4 +1,4 @@
-use crate::download::{ProcessGroupGuard, configure_process_group};
+use crate::download::{ProcessGroupGuard, configure_process_group, hide_console_window};
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::fmt;
@@ -343,6 +343,7 @@ pub async fn fetch_metadata(yt_dlp: PathBuf, url: String) -> Result<VideoMetadat
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     configure_process_group(&mut cmd);
+    hide_console_window(&mut cmd);
 
     let child = cmd
         .spawn()
