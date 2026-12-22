@@ -52,7 +52,7 @@ jobs:
           chmod +x AppDir/usr/bin/yt-downloader
           cp assets/yt-downloader.desktop AppDir/yt-downloader.desktop
           cp assets/icon.svg AppDir/yt-downloader.svg
-          cp assets/icon.svg AppDir/.DirIcon
+          cp assets/icon.png AppDir/.DirIcon
 
           cat <<'EOF' > AppDir/AppRun
           #!/bin/sh
