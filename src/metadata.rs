@@ -19,7 +19,23 @@ pub struct VideoMetadata {
     pub duration_secs: Option<u64>,
     pub thumbnail_url: Option<String>,
     pub available_resolutions: Vec<Resolution>,
+    pub estimated_video_bytes: Vec<(Resolution, u64)>,
+    pub estimated_audio_bytes: Option<u64>,
+    pub has_stereo_audio: bool,
     pub is_playlist_url: bool,
+}
+
+impl VideoMetadata {
+    pub fn estimated_bytes(&self, mode: DownloadMode, resolution: Resolution) -> Option<u64> {
+        match mode {
+            DownloadMode::AudioOnly => self.estimated_audio_bytes,
+            DownloadMode::VideoAudio => self
+                .estimated_video_bytes
+                .iter()
+                .find(|(r, _)| *r == resolution)
+                .map(|(_, bytes)| *bytes),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -187,6 +203,42 @@ struct RawFormat {
     width: Option<u32>,
     #[serde(default)]
     height: Option<u32>,
+    #[serde(default)]
+    filesize: Option<u64>,
+    #[serde(default)]
+    filesize_approx: Option<u64>,
+    #[serde(default)]
+    vcodec: Option<String>,
+    #[serde(default)]
+    acodec: Option<String>,
+    #[serde(default)]
+    audio_channels: Option<u32>,
+    #[serde(default)]
+    tbr: Option<f64>,
+    #[serde(default)]
+    abr: Option<f64>,
+}
+
+fn estimate_format_bytes(
+    fmt: &RawFormat,
+    duration_secs: Option<u64>,
+    audio_only: bool,
+) -> Option<u64> {
+    if let Some(sz) = fmt.filesize.or(fmt.filesize_approx).filter(|&v| v > 0) {
+        return Some(sz);
+    }
+    let dur = duration_secs? as f64;
+    let kbps = if audio_only {
+        fmt.abr.or(fmt.tbr)
+    } else {
+        fmt.tbr
+    }?;
+    if kbps.is_finite() && kbps > 0.0 && dur > 0.0 {
+        // kbps * 1000 / 8 * seconds
+        Some(((kbps * 125.0) * dur).round() as u64)
+    } else {
+        None
+    }
 }
 
 pub fn parse_metadata_json(raw: &str, original_url: &str) -> Result<VideoMetadata, String> {
@@ -218,19 +270,58 @@ pub fn parse_metadata_json(raw: &str, original_url: &str) -> Result<VideoMetadat
 
     let thumbnail_url = parsed.thumbnail.filter(|s| !s.trim().is_empty());
 
-    let mut available_resolutions: Vec<Resolution> = parsed
-        .formats
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|f| {
-            let effective_side = match (f.width, f.height) {
-                (Some(w), Some(h)) if w > 0 && h > 0 => Some(w.min(h)),
-                (_, Some(h)) if h > 0 => Some(h),
-                _ => None,
-            };
-            effective_side.and_then(Resolution::from_height)
-        })
-        .collect();
+    let formats = parsed.formats.unwrap_or_default();
+
+    let mut available_resolutions: Vec<Resolution> = Vec::new();
+    let mut best_audio_bytes: Option<u64> = None;
+    let mut video_only_bytes_by_res: std::collections::BTreeMap<Resolution, (u64, bool)> =
+        std::collections::BTreeMap::new();
+    let mut has_stereo_audio = false;
+
+    for f in &formats {
+        let has_audio = f
+            .acodec
+            .as_deref()
+            .is_some_and(|c| !c.is_empty() && !c.eq_ignore_ascii_case("none"));
+        let has_video = f
+            .vcodec
+            .as_deref()
+            .map(|c| !c.is_empty() && !c.eq_ignore_ascii_case("none"))
+            .unwrap_or(f.height.is_some());
+
+        if has_audio && f.audio_channels.unwrap_or(2) >= 2 {
+            has_stereo_audio = true;
+        }
+
+        if has_audio
+            && !has_video
+            && let Some(sz) = estimate_format_bytes(f, duration_secs, true)
+        {
+            best_audio_bytes = Some(best_audio_bytes.map_or(sz, |cur| cur.max(sz)));
+        }
+
+        let effective_side = match (f.width, f.height) {
+            (Some(w), Some(h)) if w > 0 && h > 0 => Some(w.min(h)),
+            (_, Some(h)) if h > 0 => Some(h),
+            _ => None,
+        };
+
+        if let Some(res) = effective_side.and_then(Resolution::from_height) {
+            available_resolutions.push(res);
+            if let Some(sz) = estimate_format_bytes(f, duration_secs, false) {
+                video_only_bytes_by_res
+                    .entry(res)
+                    .and_modify(|(cur, cur_muxed)| {
+                        if sz > *cur {
+                            *cur = sz;
+                            *cur_muxed = has_audio;
+                        }
+                    })
+                    .or_insert((sz, has_audio));
+            }
+        }
+    }
+
     available_resolutions.sort_unstable_by(|a, b| b.cmp(a));
     available_resolutions.dedup();
 
@@ -243,6 +334,18 @@ pub fn parse_metadata_json(raw: &str, original_url: &str) -> Result<VideoMetadat
         ];
     }
 
+    let estimated_video_bytes: Vec<(Resolution, u64)> = video_only_bytes_by_res
+        .into_iter()
+        .map(|(res, (sz, is_muxed))| {
+            let total = if is_muxed {
+                sz
+            } else {
+                sz.saturating_add(best_audio_bytes.unwrap_or(0))
+            };
+            (res, total)
+        })
+        .collect();
+
     let is_playlist_url = original_url.contains("list=") || original_url.contains("/playlist");
 
     Ok(VideoMetadata {
@@ -251,6 +354,9 @@ pub fn parse_metadata_json(raw: &str, original_url: &str) -> Result<VideoMetadat
         duration_secs,
         thumbnail_url,
         available_resolutions,
+        estimated_video_bytes,
+        estimated_audio_bytes: best_audio_bytes,
+        has_stereo_audio,
         is_playlist_url,
     })
 }
@@ -278,6 +384,10 @@ pub fn build_download_args(
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![
         "--newline".into(),
+        "--no-quiet".into(),
+        "--progress".into(),
+        "--color".into(),
+        "no_color".into(),
         "--no-playlist".into(),
         "--progress-template".into(),
         PROGRESS_TEMPLATE.into(),
@@ -476,6 +586,8 @@ mod tests {
             .map(|s| s.to_string_lossy().into_owned())
             .collect();
         assert!(strs.contains(&"--newline".to_string()));
+        assert!(strs.contains(&"--no-quiet".to_string()));
+        assert!(strs.contains(&"--progress".to_string()));
         assert!(strs.contains(&"--no-playlist".to_string()));
         assert!(strs.contains(&"--print".to_string()));
         assert!(strs.contains(&FINAL_PATH_PRINT.to_string()));

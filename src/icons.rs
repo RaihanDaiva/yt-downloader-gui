@@ -1,20 +1,19 @@
 use iced::widget::svg;
 use iced::{Color, Length};
 
-const BRAND_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
-  <path d="M9 7.5C9 5.9 10.75 4.95 12.1 5.8L31.4 17.8C32.65 18.58 32.65 20.42 31.4 21.2L12.1 33.2C10.75 34.05 9 33.1 9 31.5V7.5Z" fill="#FF4B3E"/>
-  <circle cx="29" cy="29" r="8.5" fill="#12151C"/>
-  <path d="M29 24.5V31.5M29 31.5L26 28.5M29 31.5L32 28.5M25.5 33.5H32.5" stroke="#FF4B3E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+const BRAND_SVG: &[u8] =
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect x="2" y="2" width="28" height="28" rx="7" fill="#C92A35"/>
+  <path d="M13 10.5L22.5 16L13 21.5V10.5Z" fill="#FFFFFF"/>
 </svg>"##;
 
 const DOWNLOAD_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
   <path d="M12 4V15M12 15L7.5 10.5M12 15L16.5 10.5M4 19H20" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"##;
 
-const QUEUE_SVG: &[u8] =
-    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
-  <rect x="4" y="4" width="16" height="16" rx="3" stroke="#FFFFFF" stroke-width="1.8"/>
-  <path d="M8 9H16M8 12.5H16M8 16H13" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+const QUEUE_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <circle cx="12" cy="12" r="8.5" stroke="#FFFFFF" stroke-width="1.8" stroke-dasharray="3.2 2.4"/>
+  <path d="M12 8V13.5M12 13.5L9.5 11M12 13.5L14.5 11" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"##;
 
 const HISTORY_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
@@ -40,19 +39,14 @@ const FOLDER_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="
   <path d="M3 7A2 2 0 0 1 5 5H9.5L11.5 7.5H19A2 2 0 0 1 21 9.5V17A2 2 0 0 1 19 19H5A2 2 0 0 1 3 17V7Z" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
 </svg>"##;
 
-const CLOSE_CIRCLE_SVG: &[u8] =
+const VIDEO_SVG: &[u8] =
     br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
-  <circle cx="12" cy="12" r="9" stroke="#FFFFFF" stroke-width="1.8"/>
-  <path d="M9 9L15 15M15 9L9 15" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+  <rect x="3" y="5" width="18" height="14" rx="2" stroke="#FFFFFF" stroke-width="1.8"/>
+  <path d="M3 9H21M8 5L10 9M14 5L16 9" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
 </svg>"##;
 
-const CHECK_CIRCLE_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
-  <circle cx="12" cy="12" r="9" fill="#FFFFFF"/>
-  <path d="M8.5 12.2L10.8 14.5L15.8 9.5" stroke="#0E1117" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>"##;
-
-const WAVEFORM_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 32" fill="none">
-  <path d="M4 16H7M10 12V20M14 8V24M18 13V19M22 6V26M26 10V22M30 4V28M34 11V21M38 14V18M41 16H44" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+const WAVEFORM_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="M4 12V12.01M8 9V15M12 5V19M16 8V16M20 11V13" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
 </svg>"##;
 
 const EXTERNAL_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
@@ -61,6 +55,38 @@ const EXTERNAL_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox
 
 const TRASH_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
   <path d="M4 7H20M9 7V5A1 1 0 0 1 10 4H14A1 1 0 0 1 15 5V7M6 7L7 19A1 1 0 0 0 8 20H16A1 1 0 0 0 17 19L18 7" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>"##;
+
+const PAUSE_SVG: &[u8] =
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <rect x="6" y="5" width="4" height="14" rx="1" stroke="#FFFFFF" stroke-width="1.8"/>
+  <rect x="14" y="5" width="4" height="14" rx="1" stroke="#FFFFFF" stroke-width="1.8"/>
+</svg>"##;
+
+const PLAY_SVG: &[u8] =
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="M8 5.5L19 12L8 18.5V5.5Z" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+</svg>"##;
+
+const CLOSE_SVG: &[u8] =
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="M7 7L17 17M17 7L7 17" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+</svg>"##;
+
+const SEARCH_SVG: &[u8] =
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <circle cx="11" cy="11" r="6.5" stroke="#FFFFFF" stroke-width="1.8"/>
+  <path d="M16 16L20 20" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+</svg>"##;
+
+const INFO_SVG: &[u8] =
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <circle cx="12" cy="12" r="9" stroke="#FFFFFF" stroke-width="1.8"/>
+  <path d="M12 11V16M12 8H12.01" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+</svg>"##;
+
+const RETRY_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="M20 12A8 8 0 1 1 17.7 6.3L20 8.5M20 4.5V8.5H16" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"##;
 
 fn tinted(bytes: &'static [u8], size: f32, color: Color) -> svg::Svg<'static> {
@@ -104,12 +130,8 @@ pub fn folder(size: f32, color: Color) -> svg::Svg<'static> {
     tinted(FOLDER_SVG, size, color)
 }
 
-pub fn close_circle(size: f32, color: Color) -> svg::Svg<'static> {
-    tinted(CLOSE_CIRCLE_SVG, size, color)
-}
-
-pub fn check_circle(size: f32, color: Color) -> svg::Svg<'static> {
-    tinted(CHECK_CIRCLE_SVG, size, color)
+pub fn video(size: f32, color: Color) -> svg::Svg<'static> {
+    tinted(VIDEO_SVG, size, color)
 }
 
 pub fn waveform(width: f32, height: f32, color: Color) -> svg::Svg<'static> {
@@ -125,4 +147,28 @@ pub fn external(size: f32, color: Color) -> svg::Svg<'static> {
 
 pub fn trash(size: f32, color: Color) -> svg::Svg<'static> {
     tinted(TRASH_SVG, size, color)
+}
+
+pub fn pause(size: f32, color: Color) -> svg::Svg<'static> {
+    tinted(PAUSE_SVG, size, color)
+}
+
+pub fn play(size: f32, color: Color) -> svg::Svg<'static> {
+    tinted(PLAY_SVG, size, color)
+}
+
+pub fn close(size: f32, color: Color) -> svg::Svg<'static> {
+    tinted(CLOSE_SVG, size, color)
+}
+
+pub fn search(size: f32, color: Color) -> svg::Svg<'static> {
+    tinted(SEARCH_SVG, size, color)
+}
+
+pub fn info(size: f32, color: Color) -> svg::Svg<'static> {
+    tinted(INFO_SVG, size, color)
+}
+
+pub fn retry(size: f32, color: Color) -> svg::Svg<'static> {
+    tinted(RETRY_SVG, size, color)
 }

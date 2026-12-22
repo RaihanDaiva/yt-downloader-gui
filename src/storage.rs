@@ -57,6 +57,80 @@ pub struct HistoryEntry {
     pub file_path: Option<PathBuf>,
     pub file_size_bytes: Option<u64>,
     pub is_audio: bool,
+    #[serde(default)]
+    pub completed_at_unix: Option<u64>,
+    #[serde(default)]
+    pub thumbnail_path: Option<PathBuf>,
+}
+
+pub fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub fn format_relative_timestamp(ts: u64, now: u64) -> String {
+    let diff = now.saturating_sub(ts);
+    if diff < 60 {
+        return "Just now".to_string();
+    }
+    if diff < 3600 {
+        return format!("{}m ago", diff / 60);
+    }
+    if diff < 86_400 {
+        return format!("{}h ago", diff / 3600);
+    }
+    if diff < 172_800 {
+        return "Yesterday".to_string();
+    }
+    let (year, month, day) = civil_from_days((ts / 86_400) as i64);
+    let (now_year, _, _) = civil_from_days((now / 86_400) as i64);
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mon = MONTHS
+        .get((month.saturating_sub(1)) as usize)
+        .unwrap_or(&"");
+    if year == now_year {
+        format!("{mon} {day}")
+    } else {
+        format!("{mon} {day}, {year}")
+    }
+}
+
+// Howard Hinnant's civil-from-days algorithm (Gregorian calendar, zero deps)
+fn civil_from_days(z: i64) -> (i32, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + i64::from(m <= 2)) as i32;
+    (year, m as u32, d as u32)
+}
+
+pub fn history_thumbnail_path(id: u64) -> Option<PathBuf> {
+    Some(
+        app_data_dir()?
+            .join("thumbs")
+            .join(format!("thumb_{id}.img")),
+    )
+}
+
+pub fn save_history_thumbnail(path: &Path, bytes: &[u8]) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, bytes);
+}
+
+pub fn remove_history_thumbnail(path: &Path) {
+    let _ = std::fs::remove_file(path);
 }
 
 pub fn default_downloads_dir() -> PathBuf {
@@ -272,6 +346,8 @@ mod tests {
             file_path: Some(PathBuf::from("/tmp/out/Rust Demo.mp4")),
             file_size_bytes: Some(8_800_000),
             is_audio: false,
+            completed_at_unix: Some(1_766_100_000),
+            thumbnail_path: None,
         }];
         let history_path = dir.join("history.json");
         save_json_to(&history_path, &history).unwrap();
@@ -279,5 +355,15 @@ mod tests {
         assert_eq!(loaded_history, history);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn formats_relative_timestamps_cleanly() {
+        let now = 1_766_300_000; // Dec 21, 2025
+        assert_eq!(format_relative_timestamp(now - 10, now), "Just now");
+        assert_eq!(format_relative_timestamp(now - 300, now), "5m ago");
+        assert_eq!(format_relative_timestamp(now - 7200, now), "2h ago");
+        assert_eq!(format_relative_timestamp(now - 90_000, now), "Yesterday");
+        assert_eq!(format_relative_timestamp(now - 3 * 86_400, now), "Dec 18");
     }
 }

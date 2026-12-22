@@ -2,7 +2,7 @@
 
 A lightweight, cross-platform desktop GUI wrapper for [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), built with **Rust** and the **Iced** GUI framework.
 
-> **Current Release:** `v0.2.0` — Pre-built binaries are available on [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases).
+> **Current Release:** `v0.3.0` — Pre-built binaries are available on [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases).
 
 ---
 
@@ -13,8 +13,8 @@ A lightweight, cross-platform desktop GUI wrapper for [`yt-dlp`](https://github.
 - **Flexible Formats & Resolutions** — Download Video + Audio (`MP4`, `MKV` from 360p up to 4K) or Audio Only (`MP3`, `M4A`, `Opus`).
 - **Native Folder Picker** — Choose your output directory through the OS native folder dialog.
 - **Async Downloads & Clean Cancellation** — Streams real-time progress (percentage, speed, file size, and ETA) without freezing the UI, and terminates `yt-dlp`/`ffmpeg` cleanly on cancel without leaving orphan processes.
-- **Download Queue** — Manage multiple downloads concurrently with configurable parallel slots (1–5) and a live Active Queue panel.
-- **Persistent History & Quick Actions** — Stores download history locally (`history.json`) with one-click **Open File** and **Open Folder** actions.
+- **Download Queue** — Manage multiple downloads concurrently with configurable parallel slots (1–5), per-item **Pause / Resume** and **Pause All / Resume All**, and a **Recent Queue** feed on the Download screen.
+- **Persistent History & Quick Actions** — Stores download history locally (`history.json` with relative timestamps and cached thumbnails), with live search filtering and one-click **Open File** and **Open Folder** actions.
 - **Settings & Themes** — Toggle between Dark and Light themes, set a default download folder, adjust parallel download limits, and cap download speed (rate limit).
 - **In-App Dependency Management** — Detects `yt-dlp` and `ffmpeg` across managed, bundled, and system `PATH` locations, with one-click **Install / Update yt-dlp** and **Install ffmpeg** actions directly inside the app.
 - **In-App Self-Updater** — Checks GitHub Releases and updates the application in place on Linux (`.AppImage`) and Windows (`.exe`).

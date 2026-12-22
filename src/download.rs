@@ -119,7 +119,17 @@ fn parse_opt_f64(raw: &str) -> Option<f64> {
 }
 
 pub fn parse_progress_line(line: &str) -> Option<DownloadProgress> {
-    let rest = line.trim().strip_prefix("PROG|")?;
+    let trimmed = line.trim();
+    let rest = if let Some(after) = trimmed.strip_prefix("PROG|") {
+        after
+    } else {
+        // yt-dlp BreaklineStatusPrinter prefixes multi-line status with "<idx>: "
+        let (prefix, after) = trimmed.split_once(": PROG|")?;
+        if prefix.is_empty() || !prefix.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        after
+    };
     let parts: Vec<&str> = rest.split('|').collect();
     if parts.len() < 6 {
         return None;
@@ -312,6 +322,7 @@ pub fn download_stream(yt_dlp: PathBuf, args: Vec<OsString>) -> impl Stream<Item
         move |mut output: iced::futures::channel::mpsc::Sender<DownloadEvent>| async move {
             let mut cmd = Command::new(yt_dlp);
             cmd.args(args)
+                .env("PYTHONUNBUFFERED", "1")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .kill_on_drop(true);
@@ -421,6 +432,10 @@ mod tests {
         assert!((est.percent - 25.0).abs() < 0.1);
         assert!(est.speed_bps.is_none());
         assert!(est.eta_secs.is_none());
+
+        let indexed = parse_progress_line("1: PROG|750|1000|NA|2048|1|downloading").unwrap();
+        assert!((indexed.percent - 75.0).abs() < 0.1);
+        assert_eq!(indexed.eta_secs, Some(1));
 
         assert!(parse_progress_line("[download] Destination: foo.mp4").is_none());
     }
