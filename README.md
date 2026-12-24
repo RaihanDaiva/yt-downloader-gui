@@ -4,6 +4,8 @@ A lightweight, cross-platform desktop GUI wrapper for [`yt-dlp`](https://github.
 
 > **Current Release:** `v0.3.1` — Pre-built binaries are available on [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases).
 
+![YouTube Downloader Desktop](docs/screenshots/download-view.jpg)
+
 ---
 
 ## Features
