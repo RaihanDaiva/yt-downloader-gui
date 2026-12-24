@@ -2,7 +2,7 @@
 
 A lightweight, cross-platform desktop GUI wrapper for [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), built with **Rust** and the **Iced** GUI framework.
 
-> **Current Release:** `v0.3.0` — Pre-built binaries are available on [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases).
+> **Current Release:** `v0.3.1` — Pre-built binaries are available on [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases).
 
 ---
 
@@ -17,7 +17,7 @@ A lightweight, cross-platform desktop GUI wrapper for [`yt-dlp`](https://github.
 - **Persistent History & Quick Actions** — Stores download history locally (`history.json` with relative timestamps and cached thumbnails), with live search filtering and one-click **Open File** and **Open Folder** actions.
 - **Settings & Themes** — Toggle between Dark and Light themes, set a default download folder, adjust parallel download limits, and cap download speed (rate limit).
 - **In-App Dependency Management** — Detects `yt-dlp` and `ffmpeg` across managed, bundled, and system `PATH` locations, with one-click **Install / Update yt-dlp** and **Install ffmpeg** actions directly inside the app.
-- **In-App Self-Updater** — Checks GitHub Releases and updates the application in place on Linux (`.AppImage`) and Windows (`.exe`).
+- **In-App Self-Updater** — Checks GitHub Releases and updates the application in place on Linux (`.AppImage`) and Windows (silent Setup upgrade).
 
 ### Planned
 
@@ -35,8 +35,8 @@ Pre-built binaries (~15–25 MB) are published automatically on the [GitHub Rele
   ./yt-downloader-x86_64.AppImage
   ```
   Supports in-app updates via **Settings → Application Update**, as well as Gear Lever or `AppImageUpdate`.
-- **Windows (`yt-downloader-x86_64.exe`):**
-  Download and run directly—no Rust installation required. If Windows SmartScreen appears on first launch, click **More info → Run anyway**.
+- **Windows (`yt-downloader-setup-x86_64.exe`):**
+  Download and run the Setup installer (per-user install, no Administrator privileges required; automatically creates Start Menu and Desktop shortcuts and registers an uninstaller). If Windows SmartScreen appears on first launch, click **More info → Run anyway**. In-app updates via **Settings → Application Update** upgrade the installation silently.
 - **`yt-dlp` & `ffmpeg` Dependencies:**
   If either tool is not already installed on your system, click **Install yt-dlp** or **Install ffmpeg** from the warning banner or **Settings** to install them into the app's local data directory.
 

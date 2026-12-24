@@ -78,7 +78,7 @@ jobs:
             yt-downloader-x86_64.AppImage.zsync
 
   build-windows:
-    name: Build Windows Executable (x86_64)
+    name: Build Windows Setup Installer (x86_64)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -96,15 +96,22 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked
 
-      - name: Prepare Windows release executable
+      - name: Build Windows Setup Installer (Inno Setup)
         shell: pwsh
-        run: Copy-Item target\release\yt-downloader.exe yt-downloader-x86_64.exe
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DMyAppVersion=$version" "/O." packaging\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: windows-exe
-          path: yt-downloader-x86_64.exe
+          name: windows-installer
+          path: yt-downloader-setup-x86_64.exe
 
   publish-release:
     name: Publish GitHub Release
@@ -121,7 +128,7 @@ jobs:
       - name: Download Windows artifact
         uses: actions/download-artifact@v4
         with:
-          name: windows-exe
+          name: windows-installer
           path: release-assets
 
       - name: Create GitHub Release
@@ -131,4 +138,4 @@ jobs:
           files: |
             release-assets/yt-downloader-x86_64.AppImage
             release-assets/yt-downloader-x86_64.AppImage.zsync
-            release-assets/yt-downloader-x86_64.exe
+            release-assets/yt-downloader-setup-x86_64.exe

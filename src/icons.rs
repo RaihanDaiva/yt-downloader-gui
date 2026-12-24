@@ -1,19 +1,15 @@
 use iced::widget::svg;
 use iced::{Color, Length};
 
-const BRAND_SVG: &[u8] =
-    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect x="2" y="2" width="28" height="28" rx="7" fill="#C92A35"/>
-  <path d="M13 10.5L22.5 16L13 21.5V10.5Z" fill="#FFFFFF"/>
-</svg>"##;
+const BRAND_SVG: &[u8] = include_bytes!("../assets/icon.svg");
 
 const DOWNLOAD_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
   <path d="M12 4V15M12 15L7.5 10.5M12 15L16.5 10.5M4 19H20" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"##;
 
 const QUEUE_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
-  <circle cx="12" cy="12" r="8.5" stroke="#FFFFFF" stroke-width="1.8" stroke-dasharray="3.2 2.4"/>
-  <path d="M12 8V13.5M12 13.5L9.5 11M12 13.5L14.5 11" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="12" cy="12" r="8.5" stroke="#FFFFFF" stroke-width="2"/>
+  <path d="M12 8V14.5M12 14.5L9 11.5M12 14.5L15 11.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"##;
 
 const HISTORY_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">

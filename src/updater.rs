@@ -67,10 +67,17 @@ pub fn app_asset_url(os: &str, arch: &str) -> Option<&'static str> {
             "https://github.com/RaihanDaiva/yt-downloader-gui/releases/latest/download/yt-downloader-x86_64.AppImage",
         ),
         ("windows", "x86_64") => Some(
-            "https://github.com/RaihanDaiva/yt-downloader-gui/releases/latest/download/yt-downloader-x86_64.exe",
+            "https://github.com/RaihanDaiva/yt-downloader-gui/releases/latest/download/yt-downloader-setup-x86_64.exe",
         ),
         _ => None,
     }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_staged_installer_path() -> PathBuf {
+    crate::deps::app_data_dir()
+        .unwrap_or_else(env::temp_dir)
+        .join("yt-downloader-setup-update.exe")
 }
 
 pub fn detect_update_target() -> UpdateTarget {
@@ -87,10 +94,7 @@ pub fn detect_update_target() -> UpdateTarget {
 
     #[cfg(target_os = "windows")]
     {
-        if let Ok(exe) = env::current_exe() {
-            return UpdateTarget::SelfReplace(exe);
-        }
-        UpdateTarget::ManualReleasePage
+        UpdateTarget::SelfReplace(windows_staged_installer_path())
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -101,12 +105,18 @@ pub fn detect_update_target() -> UpdateTarget {
 
 pub fn cleanup_old_windows_binary() {
     #[cfg(target_os = "windows")]
-    if let Ok(exe) = env::current_exe() {
-        let mut old = exe.into_os_string();
-        old.push(".old");
-        let old_path = PathBuf::from(old);
-        if old_path.is_file() {
-            let _ = std::fs::remove_file(old_path);
+    {
+        let staged = windows_staged_installer_path();
+        if staged.is_file() {
+            let _ = std::fs::remove_file(staged);
+        }
+        if let Ok(exe) = env::current_exe() {
+            let mut old = exe.into_os_string();
+            old.push(".old");
+            let old_path = PathBuf::from(old);
+            if old_path.is_file() {
+                let _ = std::fs::remove_file(old_path);
+            }
         }
     }
 }
@@ -144,23 +154,9 @@ fn replace_binary_from_staged(staged_path: &Path, target_path: &Path) -> Result<
 
     #[cfg(windows)]
     {
-        let mut old_os = target_path.as_os_str().to_os_string();
-        old_os.push(".old");
-        let old_path = PathBuf::from(old_os);
-        let _ = std::fs::remove_file(&old_path);
-
-        std::fs::rename(target_path, &old_path).map_err(|e| {
-            format!(
-                "Could not replace {} ({e}). If installed in Program Files, download manually from GitHub Releases.",
-                target_path.display()
-            )
-        })?;
-
-        if let Err(e) = std::fs::rename(staged_path, target_path) {
-            // Roll back original executable if final swap fails
-            let _ = std::fs::rename(&old_path, target_path);
-            return Err(format!("Failed to finalize Windows executable update: {e}"));
-        }
+        let _ = std::fs::remove_file(target_path);
+        std::fs::rename(staged_path, target_path)
+            .map_err(|e| format!("Failed to stage Windows installer update: {e}"))?;
         Ok(())
     }
 
@@ -184,10 +180,8 @@ pub async fn install_app_update(target_path: PathBuf, version: String) -> Result
     let staged_path = PathBuf::from(staged_os);
 
     if !parent.exists() {
-        return Err(format!(
-            "Target directory does not exist: {}",
-            parent.display()
-        ));
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Could not create directory {}: {e}", parent.display()))?;
     }
 
     let client = reqwest::Client::builder()
@@ -264,8 +258,16 @@ pub async fn install_app_update(target_path: PathBuf, version: String) -> Result
 }
 
 pub fn restart_app(target_path: &Path) -> Result<(), String> {
-    Command::new(target_path)
-        .stdin(Stdio::null())
+    let mut cmd = Command::new(target_path);
+    #[cfg(windows)]
+    cmd.args([
+        "/SILENT",
+        "/SUPPRESSMSGBOXES",
+        "/CLOSEAPPLICATIONS",
+        "/NORESTART",
+        "/SP-",
+    ]);
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -313,7 +315,7 @@ mod tests {
         assert!(
             app_asset_url("windows", "x86_64")
                 .unwrap()
-                .ends_with("/yt-downloader-x86_64.exe")
+                .ends_with("/yt-downloader-setup-x86_64.exe")
         );
         assert!(app_asset_url("macos", "aarch64").is_none());
     }
