@@ -92,8 +92,8 @@ impl LayoutMetrics {
     fn from_window_width(total_width: f32) -> Self {
         let total = total_width.max(480.0);
         let page_padding: u16 = if total < 760.0 { 16 } else { 24 };
-        let content_max_width = total.min(980.0);
-        let settings_max_width = content_max_width.min(680.0);
+        let content_max_width = total.min(1040.0);
+        let settings_max_width = content_max_width.min(720.0);
         let inner_width = (content_max_width - f32::from(page_padding) * 2.0).max(300.0);
         let split_download_hero = inner_width >= 720.0;
 
@@ -1205,12 +1205,12 @@ impl App {
 
     fn view_top_nav(&self, p: Palette, m: LayoutMetrics) -> Element<'_, Message> {
         let brand: Element<'_, Message> = if m.compact_header {
-            icons::brand_logo(24.0).into()
+            icons::brand_logo(30.0).into()
         } else {
             row![
-                icons::brand_logo(24.0),
+                icons::brand_logo(30.0),
                 text("YouTube Downloader")
-                    .size(14)
+                    .size(16)
                     .font(BOLD_FONT)
                     .color(p.text_primary),
             ]
@@ -1232,7 +1232,7 @@ impl App {
                 ActiveTab::Download,
                 "Download".to_string(),
                 icons::download(
-                    14.0,
+                    18.0,
                     if self.active_tab == ActiveTab::Download {
                         p.text_primary
                     } else {
@@ -1245,7 +1245,7 @@ impl App {
                 ActiveTab::Queue,
                 queue_label,
                 icons::queue(
-                    14.0,
+                    18.0,
                     if self.active_tab == ActiveTab::Queue {
                         p.text_primary
                     } else {
@@ -1258,7 +1258,7 @@ impl App {
                 ActiveTab::History,
                 "History".to_string(),
                 icons::history(
-                    14.0,
+                    18.0,
                     if self.active_tab == ActiveTab::History {
                         p.text_primary
                     } else {
@@ -1267,7 +1267,7 @@ impl App {
                 ),
             ),
         ]
-        .spacing(4)
+        .spacing(6)
         .align_y(Alignment::Center);
 
         let status_dot_color = if self.has_app_update()
@@ -1284,27 +1284,27 @@ impl App {
                 container(Space::new().width(6).height(6))
                     .style(move |_| theme::dot(status_dot_color)),
                 text(format!("v{CURRENT_VERSION}"))
-                    .size(12)
+                    .size(14)
                     .font(MONO_FONT)
                     .color(p.text_muted),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
         )
-        .padding([5, 8])
+        .padding([6, 10])
         .style(theme::ghost_button(p))
         .on_press(Message::TabSelected(ActiveTab::Settings));
 
         let settings_active = self.active_tab == ActiveTab::Settings;
         let settings_btn = button(icons::settings(
-            15.0,
+            18.0,
             if settings_active {
                 p.text_primary
             } else {
                 p.text_muted
             },
         ))
-        .padding([6, 8])
+        .padding([7, 9])
         .style(theme::nav_pill(p, settings_active))
         .on_press(Message::TabSelected(ActiveTab::Settings));
 
@@ -1313,16 +1313,15 @@ impl App {
             .align_y(Alignment::Center);
 
         let bar_inner = row![
-            container(brand).width(Length::FillPortion(1)),
-            container(nav_tabs)
-                .width(Length::FillPortion(1))
-                .center_x(Length::Fill),
+            container(brand).width(Length::Fill),
+            container(nav_tabs).width(Length::Shrink),
             container(right_controls)
-                .width(Length::FillPortion(1))
+                .width(Length::Fill)
                 .align_right(Length::Fill),
         ]
+        .spacing(12)
         .align_y(Alignment::Center)
-        .padding(Padding::from([10, m.page_padding]))
+        .padding(Padding::from([12, m.page_padding]))
         .width(Length::Fixed(m.content_max_width));
 
         column![
@@ -1350,13 +1349,15 @@ impl App {
             row![
                 icon,
                 text(label)
-                    .size(13)
+                    .size(15)
+                    .wrapping(text::Wrapping::None)
                     .color(if active { p.text_primary } else { p.text_muted }),
             ]
-            .spacing(6)
+            .spacing(8)
             .align_y(Alignment::Center),
         )
-        .padding([6, 12])
+        .padding([7, 14])
+        .width(Length::Shrink)
         .style(theme::nav_pill(p, active))
         .on_press(Message::TabSelected(tab))
         .into()
@@ -1372,11 +1373,11 @@ impl App {
 
             if self.deps.yt_dlp.is_none() {
                 let btn = if self.is_updating_yt_dlp {
-                    button(text("Installing yt-dlp...").size(12))
+                    button(text("Installing yt-dlp...").size(14))
                         .padding([6, 10])
                         .style(theme::subtle_button(p))
                 } else {
-                    let b = button(text("Install yt-dlp").size(12).font(BOLD_FONT))
+                    let b = button(text("Install yt-dlp").size(14).font(BOLD_FONT))
                         .padding([6, 12])
                         .style(theme::cta_button(p));
                     if self.active_download_count() > 0 || self.is_fetching {
@@ -1390,11 +1391,11 @@ impl App {
 
             if self.deps.ffmpeg.is_none() {
                 let btn = if self.is_installing_ffmpeg {
-                    button(text("Installing ffmpeg...").size(12))
+                    button(text("Installing ffmpeg...").size(14))
                         .padding([6, 10])
                         .style(theme::subtle_button(p))
                 } else {
-                    let b = button(text("Install ffmpeg").size(12).font(BOLD_FONT))
+                    let b = button(text("Install ffmpeg").size(14).font(BOLD_FONT))
                         .padding([6, 12])
                         .style(theme::cta_button(p));
                     if self.active_download_count() > 0 {
@@ -1406,7 +1407,7 @@ impl App {
                 actions = actions.push(btn);
             }
 
-            let banner_body = column![text(warning).size(12).color(p.warning), actions].spacing(8);
+            let banner_body = column![text(warning).size(14).color(p.warning), actions].spacing(8);
 
             col = col.push(
                 container(banner_body)
@@ -1422,7 +1423,7 @@ impl App {
                 Err(err) => (err.as_str(), p.danger),
             };
             col = col.push(
-                container(text(msg).size(12).color(color))
+                container(text(msg).size(14).color(color))
                     .padding([10, 12])
                     .width(Length::Fill)
                     .style(move |_| theme::status_banner(p, color)),
@@ -1435,7 +1436,7 @@ impl App {
                 Err(err) => (err.as_str(), p.danger),
             };
             col = col.push(
-                container(text(msg).size(12).color(color))
+                container(text(msg).size(14).color(color))
                     .padding([10, 12])
                     .width(Length::Fill)
                     .style(move |_| theme::status_banner(p, color)),
@@ -1444,7 +1445,7 @@ impl App {
 
         if let Some(err) = &self.error_message {
             col = col.push(
-                container(text(err).size(12).color(p.danger))
+                container(text(err).size(14).color(p.danger))
                     .padding([10, 12])
                     .width(Length::Fill)
                     .style(move |_| theme::status_banner(p, p.danger)),
@@ -1453,7 +1454,7 @@ impl App {
 
         if let Some(notice) = &self.action_notice {
             col = col.push(
-                container(text(notice).size(12).color(p.warning))
+                container(text(notice).size(14).color(p.warning))
                     .padding([10, 12])
                     .width(Length::Fill)
                     .style(move |_| theme::status_banner(p, p.warning)),
@@ -1466,16 +1467,16 @@ impl App {
     fn view_download_page(&self, p: Palette, m: LayoutMetrics) -> Element<'_, Message> {
         let input_box = container(
             row![
-                icons::link(15.0, p.text_muted),
+                icons::link(17.0, p.text_muted),
                 text_input("Paste a YouTube video or playlist URL...", &self.url_input)
                     .on_input(Message::UrlChanged)
                     .on_submit(Message::FetchPressed)
                     .padding([8, 4])
-                    .size(13)
+                    .size(15)
                     .font(MONO_FONT)
                     .width(Length::Fill)
                     .style(theme::borderless_input(p)),
-                button(icons::clipboard(15.0, p.text_muted))
+                button(icons::clipboard(17.0, p.text_muted))
                     .padding([6, 8])
                     .style(theme::ghost_button(p))
                     .on_press(Message::PasteClipboardPressed),
@@ -1488,13 +1489,13 @@ impl App {
         .style(move |_| theme::card(p, 8.0));
 
         let fetch_btn: Element<'_, Message> = if self.is_fetching {
-            button(text("Cancel").size(13).font(BOLD_FONT))
+            button(text("Cancel").size(15).font(BOLD_FONT))
                 .padding([10, 20])
                 .style(theme::cta_button(p))
                 .on_press(Message::CancelFetchPressed)
                 .into()
         } else {
-            let b = button(text("Fetch").size(13).font(BOLD_FONT))
+            let b = button(text("Fetch").size(15).font(BOLD_FONT))
                 .padding([10, 22])
                 .style(theme::subtle_button(p));
             if self.is_updating_yt_dlp {
@@ -1524,9 +1525,9 @@ impl App {
         {
             col = col.push(
                 row![
-                    icons::info(14.0, p.warning),
+                    icons::info(16.0, p.warning),
                     text("Playlist URL detected — downloading active video only (--no-playlist)")
-                        .size(12)
+                        .size(14)
                         .color(p.warning),
                 ]
                 .spacing(7)
@@ -1541,11 +1542,11 @@ impl App {
                 container(
                     column![
                         text("Fetching video info...")
-                            .size(15)
+                            .size(17)
                             .font(BOLD_FONT)
                             .color(p.text_primary),
                         text("Reading metadata and available formats from yt-dlp.")
-                            .size(13)
+                            .size(15)
                             .color(p.text_muted),
                     ]
                     .spacing(6),
@@ -1562,11 +1563,11 @@ impl App {
                     column![
                         icons::download(26.0, p.text_muted),
                         text("Ready to fetch")
-                            .size(15)
+                            .size(17)
                             .font(BOLD_FONT)
                             .color(p.text_primary),
                         text("Paste a YouTube link above and click Fetch to choose format, resolution, and output folder.")
-                            .size(13)
+                            .size(15)
                             .color(p.text_muted),
                     ]
                     .spacing(8)
@@ -1597,7 +1598,7 @@ impl App {
         // Left: 16:9 Thumbnail + duration overlay + title + metadata line
         let duration_badge = container(
             text(format_duration(meta.duration_secs))
-                .size(11)
+                .size(13)
                 .font(MONO_BOLD_FONT)
                 .color(Color::WHITE),
         )
@@ -1648,11 +1649,11 @@ impl App {
             thumb_with_badge,
             column![
                 text(&meta.title)
-                    .size(17)
+                    .size(19)
                     .font(BOLD_FONT)
                     .color(p.text_primary),
                 text(subtitle_parts.join(" • "))
-                    .size(12)
+                    .size(14)
                     .font(MONO_FONT)
                     .color(p.text_muted),
             ]
@@ -1670,14 +1671,14 @@ impl App {
                     container(
                         row![
                             icons::video(
-                                14.0,
+                                16.0,
                                 if video_active {
                                     p.text_primary
                                 } else {
                                     p.text_muted
                                 }
                             ),
-                            text("Video").size(13).font(if video_active {
+                            text("Video").size(15).font(if video_active {
                                 BOLD_FONT
                             } else {
                                 Font::DEFAULT
@@ -1696,15 +1697,15 @@ impl App {
                     container(
                         row![
                             icons::waveform(
-                                14.0,
-                                14.0,
+                                16.0,
+                                16.0,
                                 if audio_active {
                                     p.text_primary
                                 } else {
                                     p.text_muted
                                 }
                             ),
-                            text("Audio").size(13).font(if audio_active {
+                            text("Audio").size(15).font(if audio_active {
                                 BOLD_FONT
                             } else {
                                 Font::DEFAULT
@@ -1728,7 +1729,7 @@ impl App {
 
         let mut options_col = column![
             column![
-                text("Media Type").size(12).color(p.text_muted),
+                text("Media Type").size(14).color(p.text_muted),
                 media_type_switch,
             ]
             .spacing(7),
@@ -1749,13 +1750,13 @@ impl App {
                         row![
                             container(Space::new().width(6).height(6))
                                 .style(move |_| theme::dot(p.accent_dot)),
-                            text(fmt.to_string()).size(12).font(MONO_BOLD_FONT),
+                            text(fmt.to_string()).size(14).font(MONO_BOLD_FONT),
                         ]
                         .spacing(6)
                         .align_y(Alignment::Center)
                         .into()
                     } else {
-                        text(fmt.to_string()).size(12).font(MONO_FONT).into()
+                        text(fmt.to_string()).size(14).font(MONO_FONT).into()
                     };
                     fmt_row = fmt_row.push(
                         button(container(content).center_x(Length::Fill))
@@ -1767,17 +1768,17 @@ impl App {
                 }
 
                 options_col = options_col
-                    .push(column![text("Format").size(12).color(p.text_muted), fmt_row].spacing(7));
+                    .push(column![text("Format").size(14).color(p.text_muted), fmt_row].spacing(7));
 
                 let mut res_header = row![
-                    text("Resolution").size(12).color(p.text_muted),
+                    text("Resolution").size(14).color(p.text_muted),
                     Space::new().width(Length::Fill),
                 ]
                 .align_y(Alignment::Center);
                 if let Some(est) = &est_label {
                     res_header = res_header.push(
                         text(est.clone())
-                            .size(11)
+                            .size(13)
                             .font(MONO_FONT)
                             .color(p.text_muted),
                     );
@@ -1788,7 +1789,7 @@ impl App {
                     let selected = self.resolution == res;
                     res_row = res_row.push(
                         button(
-                            container(text(res.short_label()).size(12).font(if selected {
+                            container(text(res.short_label()).size(14).font(if selected {
                                 MONO_BOLD_FONT
                             } else {
                                 MONO_FONT
@@ -1806,14 +1807,14 @@ impl App {
             }
             DownloadMode::AudioOnly => {
                 let mut fmt_header = row![
-                    text("Format").size(12).color(p.text_muted),
+                    text("Format").size(14).color(p.text_muted),
                     Space::new().width(Length::Fill),
                 ]
                 .align_y(Alignment::Center);
                 if let Some(est) = &est_label {
                     fmt_header = fmt_header.push(
                         text(est.clone())
-                            .size(11)
+                            .size(13)
                             .font(MONO_FONT)
                             .color(p.text_muted),
                     );
@@ -1826,13 +1827,13 @@ impl App {
                         row![
                             container(Space::new().width(6).height(6))
                                 .style(move |_| theme::dot(p.accent_dot)),
-                            text(fmt.to_string()).size(12).font(MONO_BOLD_FONT),
+                            text(fmt.to_string()).size(14).font(MONO_BOLD_FONT),
                         ]
                         .spacing(6)
                         .align_y(Alignment::Center)
                         .into()
                     } else {
-                        text(fmt.to_string()).size(12).font(MONO_FONT).into()
+                        text(fmt.to_string()).size(14).font(MONO_FONT).into()
                     };
                     fmt_row = fmt_row.push(
                         button(container(content).center_x(Length::Fill))
@@ -1849,9 +1850,9 @@ impl App {
 
         // Save to
         let save_header = row![
-            text("Save to").size(12).color(p.text_muted),
+            text("Save to").size(14).color(p.text_muted),
             Space::new().width(Length::Fill),
-            button(text("Change").size(12).color(p.text_primary))
+            button(text("Change").size(14).color(p.text_primary))
                 .padding([2, 6])
                 .style(theme::ghost_button(p))
                 .on_press(Message::PickOutputFolderPressed),
@@ -1860,9 +1861,9 @@ impl App {
 
         let save_box = container(
             row![
-                icons::folder(14.0, p.text_muted),
+                icons::folder(16.0, p.text_muted),
                 text(self.output_dir.to_string_lossy().into_owned())
-                    .size(12)
+                    .size(14)
                     .font(MONO_FONT)
                     .color(p.text_primary)
                     .width(Length::Fill),
@@ -1885,8 +1886,8 @@ impl App {
         let cta_btn = button(
             container(
                 row![
-                    icons::download(15.0, Color::WHITE),
-                    text(cta_label).size(13).font(BOLD_FONT).color(Color::WHITE),
+                    icons::download(17.0, Color::WHITE),
+                    text(cta_label).size(15).font(BOLD_FONT).color(Color::WHITE),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -1934,13 +1935,13 @@ impl App {
 
         let mut header = row![
             text("Recent Queue")
-                .size(14)
+                .size(16)
                 .font(BOLD_FONT)
                 .color(p.text_primary),
             text(format!(
                 "{active} of {max_p} slots active • {completed} completed"
             ))
-            .size(12)
+            .size(14)
             .font(MONO_FONT)
             .color(p.text_muted),
             Space::new().width(Length::Fill),
@@ -1950,7 +1951,7 @@ impl App {
 
         if has_finished {
             header = header.push(
-                button(text("Clear Finished").size(12).color(p.text_muted))
+                button(text("Clear Finished").size(14).color(p.text_muted))
                     .padding([4, 8])
                     .style(theme::ghost_button(p))
                     .on_press(Message::ClearFinishedQueue),
@@ -1975,7 +1976,7 @@ impl App {
             col = col.push(
                 container(
                     text("No downloads in queue yet. Fetched downloads will appear here with live progress.")
-                        .size(12)
+                        .size(14)
                         .color(p.text_muted),
                 )
                 .padding([16, 4])
@@ -2064,11 +2065,11 @@ impl App {
 
         let mut info = column![
             text(&item.title)
-                .size(13)
+                .size(15)
                 .font(BOLD_FONT)
                 .color(p.text_primary),
             text(format!("{}{}", item.format_label, size_detail))
-                .size(12)
+                .size(14)
                 .font(MONO_FONT)
                 .color(p.text_muted),
         ]
@@ -2081,11 +2082,11 @@ impl App {
                     let pct = prog.percent.clamp(0.0, 100.0);
                     let stats = column![
                         text(format!("{} • {:.0}%", format_speed(prog.speed_bps), pct))
-                            .size(12)
+                            .size(14)
                             .font(MONO_BOLD_FONT)
                             .color(p.text_primary),
                         text(format!("{} remaining", format_eta(prog.eta_secs)))
-                            .size(11)
+                            .size(13)
                             .font(MONO_FONT)
                             .color(p.text_muted),
                     ]
@@ -2095,11 +2096,11 @@ impl App {
                     let actions = row![
                         stats,
                         Space::new().width(10),
-                        button(icons::pause(15.0, p.text_muted))
+                        button(icons::pause(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::PauseQueueItem(item.id)),
-                        button(icons::close(15.0, p.text_muted))
+                        button(icons::close(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::CancelQueueItem(item.id)),
@@ -2116,15 +2117,15 @@ impl App {
                 QueueStatus::Starting => {
                     let actions = row![
                         text("Starting...")
-                            .size(12)
+                            .size(14)
                             .font(MONO_FONT)
                             .color(p.text_muted),
                         Space::new().width(10),
-                        button(icons::pause(15.0, p.text_muted))
+                        button(icons::pause(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::PauseQueueItem(item.id)),
-                        button(icons::close(15.0, p.text_muted))
+                        button(icons::close(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::CancelQueueItem(item.id)),
@@ -2140,9 +2141,9 @@ impl App {
                 }
                 QueueStatus::Merging => {
                     let actions = row![
-                        text("Merging...").size(12).font(MONO_FONT).color(p.warning),
+                        text("Merging...").size(14).font(MONO_FONT).color(p.warning),
                         Space::new().width(10),
-                        button(icons::close(15.0, p.text_muted))
+                        button(icons::close(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::CancelQueueItem(item.id)),
@@ -2163,13 +2164,13 @@ impl App {
                         None => "Paused".to_string(),
                     };
                     let actions = row![
-                        text(label).size(12).font(MONO_FONT).color(p.warning),
+                        text(label).size(14).font(MONO_FONT).color(p.warning),
                         Space::new().width(10),
-                        button(icons::play(15.0, p.text_muted))
+                        button(icons::play(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::ResumeQueueItem(item.id)),
-                        button(icons::close(15.0, p.text_muted))
+                        button(icons::close(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::CancelQueueItem(item.id)),
@@ -2192,13 +2193,13 @@ impl App {
                 }
                 QueueStatus::Queued => {
                     let actions = row![
-                        text("Queued").size(12).font(MONO_FONT).color(p.text_muted),
+                        text("Queued").size(14).font(MONO_FONT).color(p.text_muted),
                         Space::new().width(10),
-                        button(icons::play(15.0, p.text_muted))
+                        button(icons::play(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::ResumeQueueItem(item.id)),
-                        button(icons::close(15.0, p.text_muted))
+                        button(icons::close(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::CancelQueueItem(item.id)),
@@ -2217,7 +2218,7 @@ impl App {
                         row![
                             container(Space::new().width(6).height(6))
                                 .style(move |_| theme::dot(p.success)),
-                            text("Completed").size(12).font(MONO_FONT).color(p.success),
+                            text("Completed").size(14).font(MONO_FONT).color(p.success),
                         ]
                         .spacing(6)
                         .align_y(Alignment::Center),
@@ -2228,21 +2229,21 @@ impl App {
 
                     if let Some(fp) = file_path {
                         actions = actions.push(
-                            button(icons::external(15.0, p.text_muted))
+                            button(icons::external(17.0, p.text_muted))
                                 .padding(6)
                                 .style(theme::ghost_button(p))
                                 .on_press(Message::OpenPathPressed(fp.clone())),
                         );
                     }
                     actions = actions.push(
-                        button(icons::folder(15.0, p.text_muted))
+                        button(icons::folder(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::OpenPathPressed(item.options.output_dir.clone())),
                     );
                     if show_delete_on_completed {
                         actions = actions.push(
-                            button(icons::trash(15.0, p.text_muted))
+                            button(icons::trash(17.0, p.text_muted))
                                 .padding(6)
                                 .style(theme::ghost_button(p))
                                 .on_press(Message::RemoveQueueItem(item.id)),
@@ -2257,13 +2258,13 @@ impl App {
                 }
                 QueueStatus::Cancelled => {
                     let actions = row![
-                        text("Cancelled").size(12).font(MONO_FONT).color(p.warning),
+                        text("Cancelled").size(14).font(MONO_FONT).color(p.warning),
                         Space::new().width(10),
-                        button(icons::retry(15.0, p.text_muted))
+                        button(icons::retry(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::RetryQueueItem(item.id)),
-                        button(icons::trash(15.0, p.text_muted))
+                        button(icons::trash(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::RemoveQueueItem(item.id)),
@@ -2279,16 +2280,16 @@ impl App {
                 }
                 QueueStatus::Failed(err) => {
                     let first_line = err.lines().next().unwrap_or("Download failed.");
-                    info = info.push(text(first_line).size(11).color(p.danger));
+                    info = info.push(text(first_line).size(13).color(p.danger));
 
                     let actions = row![
-                        text("Failed").size(12).font(MONO_FONT).color(p.danger),
+                        text("Failed").size(14).font(MONO_FONT).color(p.danger),
                         Space::new().width(10),
-                        button(icons::retry(15.0, p.text_muted))
+                        button(icons::retry(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::RetryQueueItem(item.id)),
-                        button(icons::trash(15.0, p.text_muted))
+                        button(icons::trash(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::RemoveQueueItem(item.id)),
@@ -2333,8 +2334,8 @@ impl App {
             header_actions = header_actions.push(
                 button(
                     row![
-                        icons::pause(13.0, p.text_primary),
-                        text("Pause All").size(12).font(BOLD_FONT),
+                        icons::pause(15.0, p.text_primary),
+                        text("Pause All").size(14).font(BOLD_FONT),
                     ]
                     .spacing(7)
                     .align_y(Alignment::Center),
@@ -2347,8 +2348,8 @@ impl App {
             header_actions = header_actions.push(
                 button(
                     row![
-                        icons::play(13.0, p.text_primary),
-                        text("Resume All").size(12).font(BOLD_FONT),
+                        icons::play(15.0, p.text_primary),
+                        text("Resume All").size(14).font(BOLD_FONT),
                     ]
                     .spacing(7)
                     .align_y(Alignment::Center),
@@ -2359,7 +2360,7 @@ impl App {
             );
         }
 
-        let clear_btn = button(text("Clear Finished").size(12))
+        let clear_btn = button(text("Clear Finished").size(14))
             .padding([8, 12])
             .style(theme::outline_button(p));
         let clear_btn: Element<'_, Message> = if has_finished {
@@ -2372,14 +2373,14 @@ impl App {
         let header = row![
             column![
                 text("Download Queue")
-                    .size(22)
+                    .size(24)
                     .font(BOLD_FONT)
                     .color(p.text_primary),
                 text(format!(
                     "{active} of {max_p} parallel slots active • {} total",
                     self.queue.len()
                 ))
-                .size(12)
+                .size(14)
                 .font(MONO_FONT)
                 .color(p.text_muted),
             ]
@@ -2404,7 +2405,7 @@ impl App {
             col = col.push(
                 container(
                     text("Queue is empty. Fetch a URL in the Download tab to add items.")
-                        .size(13)
+                        .size(15)
                         .color(p.text_muted),
                 )
                 .padding(24)
@@ -2439,7 +2440,7 @@ impl App {
             text(format!(
                 "Total speed: {speed_text} • Rate limit: {rate_text}"
             ))
-            .size(12)
+            .size(14)
             .font(MONO_FONT)
             .color(p.text_muted),
             Space::new().width(Length::Fill),
@@ -2449,7 +2450,7 @@ impl App {
                     .to_string_lossy()
                     .into_owned()
             )
-            .size(12)
+            .size(14)
             .font(MONO_FONT)
             .color(p.text_muted),
         ]
@@ -2479,11 +2480,11 @@ impl App {
 
         let search_box = container(
             row![
-                icons::search(14.0, p.text_muted),
+                icons::search(16.0, p.text_muted),
                 text_input("Filter history...", &self.history_filter)
                     .on_input(Message::HistoryFilterChanged)
                     .padding([6, 4])
-                    .size(12)
+                    .size(14)
                     .width(Length::Fill)
                     .style(theme::borderless_input(p)),
             ]
@@ -2491,10 +2492,10 @@ impl App {
             .align_y(Alignment::Center),
         )
         .padding([2, 10])
-        .width(Length::Fixed(210.0))
+        .width(Length::Fixed(230.0))
         .style(move |_| theme::card(p, 7.0));
 
-        let clear_btn = button(text("Clear History").size(12))
+        let clear_btn = button(text("Clear History").size(14))
             .padding([8, 12])
             .style(theme::subtle_button(p));
         let clear_btn: Element<'_, Message> = if self.history.is_empty() {
@@ -2511,10 +2512,10 @@ impl App {
             column![
                 column![
                     text("Download History")
-                        .size(22)
+                        .size(24)
                         .font(BOLD_FONT)
                         .color(p.text_primary),
-                    text(subtitle).size(12).font(MONO_FONT).color(p.text_muted),
+                    text(subtitle).size(14).font(MONO_FONT).color(p.text_muted),
                 ]
                 .spacing(4),
                 right_tools,
@@ -2525,10 +2526,10 @@ impl App {
             row![
                 column![
                     text("Download History")
-                        .size(22)
+                        .size(24)
                         .font(BOLD_FONT)
                         .color(p.text_primary),
-                    text(subtitle).size(12).font(MONO_FONT).color(p.text_muted),
+                    text(subtitle).size(14).font(MONO_FONT).color(p.text_muted),
                 ]
                 .spacing(4)
                 .width(Length::Fill),
@@ -2556,7 +2557,7 @@ impl App {
             col = col.push(
                 container(
                     text("No completed downloads yet.")
-                        .size(13)
+                        .size(15)
                         .color(p.text_muted),
                 )
                 .padding(24)
@@ -2570,7 +2571,7 @@ impl App {
                         "No history entries match \"{}\".",
                         self.history_filter.trim()
                     ))
-                    .size(13)
+                    .size(15)
                     .color(p.text_muted),
                 )
                 .padding(24)
@@ -2619,14 +2620,14 @@ impl App {
 
                 let info = column![
                     text(&entry.title)
-                        .size(13)
+                        .size(15)
                         .font(BOLD_FONT)
                         .color(p.text_primary),
                     text(format!(
                         "{} • {}{}",
                         entry.channel, entry.format_label, size_str
                     ))
-                    .size(12)
+                    .size(14)
                     .font(MONO_FONT)
                     .color(p.text_muted),
                 ]
@@ -2637,7 +2638,7 @@ impl App {
                 if let Some(ts) = entry.completed_at_unix {
                     actions = actions.push(
                         text(format_relative_timestamp(ts, now))
-                            .size(12)
+                            .size(14)
                             .font(MONO_FONT)
                             .color(p.text_muted),
                     );
@@ -2645,20 +2646,20 @@ impl App {
                 }
                 if let Some(fp) = &entry.file_path {
                     actions = actions.push(
-                        button(icons::external(15.0, p.text_muted))
+                        button(icons::external(17.0, p.text_muted))
                             .padding(6)
                             .style(theme::ghost_button(p))
                             .on_press(Message::OpenPathPressed(fp.clone())),
                     );
                 }
                 actions = actions.push(
-                    button(icons::folder(15.0, p.text_muted))
+                    button(icons::folder(17.0, p.text_muted))
                         .padding(6)
                         .style(theme::ghost_button(p))
                         .on_press(Message::OpenPathPressed(entry.output_dir.clone())),
                 );
                 actions = actions.push(
-                    button(icons::trash(15.0, p.text_muted))
+                    button(icons::trash(17.0, p.text_muted))
                         .padding(6)
                         .style(theme::ghost_button(p))
                         .on_press(Message::DeleteHistoryItem(entry.id)),
@@ -2687,7 +2688,7 @@ impl App {
         // Footer bar (matching mockup 2)
         let footer = row![
             text("Stored locally • Auto-cleanup disabled")
-                .size(12)
+                .size(14)
                 .font(MONO_FONT)
                 .color(p.text_muted),
             Space::new().width(Length::Fill),
@@ -2697,7 +2698,7 @@ impl App {
                     .to_string_lossy()
                     .into_owned()
             )
-            .size(12)
+            .size(14)
             .font(MONO_FONT)
             .color(p.text_muted),
         ]
@@ -2715,7 +2716,7 @@ impl App {
 
     fn settings_section_header<'a>(&self, p: Palette, title: &'a str) -> Element<'a, Message> {
         column![
-            text(title).size(11).font(MONO_FONT).color(p.text_muted),
+            text(title).size(17).font(BOLD_FONT).color(p.text_muted),
             container(Space::new().height(1))
                 .width(Length::Fill)
                 .style(move |_| theme::divider(p)),
@@ -2728,11 +2729,11 @@ impl App {
     fn view_settings_page(&self, p: Palette, m: LayoutMetrics) -> Element<'_, Message> {
         let header = column![
             text("Settings")
-                .size(22)
+                .size(24)
                 .font(BOLD_FONT)
                 .color(p.text_primary),
             text("Preferences are saved automatically.")
-                .size(13)
+                .size(15)
                 .color(p.text_muted),
         ]
         .spacing(4);
@@ -2745,13 +2746,13 @@ impl App {
                 row![
                     container(Space::new().width(6).height(6))
                         .style(move |_| theme::dot(p.accent_dot)),
-                    text(t.to_string()).size(12).font(BOLD_FONT),
+                    text(t.to_string()).size(14).font(BOLD_FONT),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center)
                 .into()
             } else {
-                text(t.to_string()).size(12).into()
+                text(t.to_string()).size(14).into()
             };
             theme_segments = theme_segments.push(
                 button(content)
@@ -2768,11 +2769,11 @@ impl App {
             column![
                 column![
                     text("Appearance")
-                        .size(14)
+                        .size(16)
                         .font(BOLD_FONT)
                         .color(p.text_primary),
                     text("Switch between Dark and Light themes")
-                        .size(12)
+                        .size(14)
                         .color(p.text_muted),
                 ]
                 .spacing(3),
@@ -2784,11 +2785,11 @@ impl App {
             row![
                 column![
                     text("Appearance")
-                        .size(14)
+                        .size(16)
                         .font(BOLD_FONT)
                         .color(p.text_primary),
                     text("Switch between Dark and Light themes")
-                        .size(12)
+                        .size(14)
                         .color(p.text_muted),
                 ]
                 .spacing(3)
@@ -2804,11 +2805,11 @@ impl App {
         let folder_block = column![
             row![
                 text("Default Output Folder")
-                    .size(14)
+                    .size(16)
                     .font(BOLD_FONT)
                     .color(p.text_primary)
                     .width(Length::Fill),
-                button(text("Choose Folder").size(12))
+                button(text("Choose Folder").size(14))
                     .padding([6, 12])
                     .style(theme::subtle_button(p))
                     .on_press(Message::PickDefaultFolderPressed),
@@ -2816,14 +2817,14 @@ impl App {
             .align_y(Alignment::Center),
             container(
                 row![
-                    icons::folder(14.0, p.text_muted),
+                    icons::folder(16.0, p.text_muted),
                     text(
                         self.settings
                             .default_output_dir
                             .to_string_lossy()
                             .into_owned()
                     )
-                    .size(12)
+                    .size(14)
                     .font(MONO_FONT)
                     .color(p.text_primary),
                 ]
@@ -2842,7 +2843,7 @@ impl App {
         for n in 1..=5 {
             let selected = self.settings.max_concurrent_downloads == n;
             parallel_segments = parallel_segments.push(
-                button(text(n.to_string()).size(12).font(if selected {
+                button(text(n.to_string()).size(14).font(if selected {
                     MONO_BOLD_FONT
                 } else {
                     MONO_FONT
@@ -2860,11 +2861,11 @@ impl App {
             column![
                 column![
                     text("Max Parallel Downloads")
-                        .size(14)
+                        .size(16)
                         .font(BOLD_FONT)
                         .color(p.text_primary),
                     text("Limit simultaneous downloads running in the queue")
-                        .size(12)
+                        .size(14)
                         .color(p.text_muted),
                 ]
                 .spacing(3),
@@ -2876,11 +2877,11 @@ impl App {
             row![
                 column![
                     text("Max Parallel Downloads")
-                        .size(14)
+                        .size(16)
                         .font(BOLD_FONT)
                         .color(p.text_primary),
                     text("Limit simultaneous downloads running in the queue")
-                        .size(12)
+                        .size(14)
                         .color(p.text_muted),
                 ]
                 .spacing(3)
@@ -2896,23 +2897,23 @@ impl App {
         let rate_input = text_input("Unlimited (e.g. 5M)", &self.settings.rate_limit)
             .on_input(Message::RateLimitChanged)
             .padding([8, 12])
-            .size(12)
+            .size(14)
             .font(MONO_FONT)
-            .width(Length::Fixed(186.0))
+            .width(Length::Fixed(210.0))
             .style(theme::boxed_input(p));
 
         let mut rate_info = column![
             text("Download Rate Limit")
-                .size(14)
+                .size(16)
                 .font(BOLD_FONT)
                 .color(p.text_primary),
             text("Optional cap passed to yt-dlp (-r), leave empty for unlimited")
-                .size(12)
+                .size(14)
                 .color(p.text_muted),
         ]
         .spacing(3);
         if let Some(err) = &self.rate_limit_error {
-            rate_info = rate_info.push(text(err).size(11).color(p.danger));
+            rate_info = rate_info.push(text(err).size(13).color(p.danger));
         }
 
         let rate_row: Element<'_, Message> = if m.compact_settings {
@@ -2929,12 +2930,12 @@ impl App {
 
         let yt_dlp_right: Element<'_, Message> = if self.is_updating_yt_dlp {
             text("Updating...")
-                .size(12)
+                .size(14)
                 .font(MONO_FONT)
                 .color(p.text_muted)
                 .into()
         } else if self.deps.yt_dlp.is_none() {
-            button(text("Install yt-dlp").size(12).font(BOLD_FONT))
+            button(text("Install yt-dlp").size(14).font(BOLD_FONT))
                 .padding([6, 12])
                 .style(theme::cta_button(p))
                 .on_press(Message::UpdateYtDlpPressed)
@@ -2942,7 +2943,7 @@ impl App {
         } else if self.is_yt_dlp_up_to_date() {
             row![
                 container(Space::new().width(6).height(6)).style(move |_| theme::dot(p.success)),
-                text("Up to date").size(12).font(MONO_FONT).color(p.success),
+                text("Up to date").size(14).font(MONO_FONT).color(p.success),
             ]
             .spacing(6)
             .align_y(Alignment::Center)
@@ -2952,7 +2953,7 @@ impl App {
                 Some(v) => format!("Update to {v}"),
                 None => "Update".to_string(),
             };
-            let b = button(text(label).size(12).font(BOLD_FONT))
+            let b = button(text(label).size(14).font(BOLD_FONT))
                 .padding([6, 12])
                 .style(theme::subtle_button(p));
             if self.active_download_count() > 0 || self.is_fetching {
@@ -2981,18 +2982,18 @@ impl App {
             column![
                 row![
                     text("yt-dlp")
-                        .size(14)
+                        .size(16)
                         .font(BOLD_FONT)
                         .color(p.text_primary),
                     text(yt_dlp_ver_tag)
-                        .size(12)
+                        .size(14)
                         .font(MONO_FONT)
                         .color(p.text_muted),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
                 text(yt_dlp_path_str)
-                    .size(12)
+                    .size(14)
                     .font(MONO_FONT)
                     .color(p.text_muted),
             ]
@@ -3006,20 +3007,20 @@ impl App {
         // ENGINE & UPDATES -> ffmpeg
         let ffmpeg_right: Element<'_, Message> = if self.is_installing_ffmpeg {
             text("Installing...")
-                .size(12)
+                .size(14)
                 .font(MONO_FONT)
                 .color(p.text_muted)
                 .into()
         } else if self.deps.ffmpeg.is_some() {
             row![
                 container(Space::new().width(6).height(6)).style(move |_| theme::dot(p.success)),
-                text("Installed").size(12).font(MONO_FONT).color(p.success),
+                text("Installed").size(14).font(MONO_FONT).color(p.success),
             ]
             .spacing(6)
             .align_y(Alignment::Center)
             .into()
         } else {
-            let b = button(text("Install ffmpeg").size(12).font(BOLD_FONT))
+            let b = button(text("Install ffmpeg").size(14).font(BOLD_FONT))
                 .padding([6, 12])
                 .style(theme::cta_button(p));
             if self.active_download_count() > 0 {
@@ -3045,18 +3046,18 @@ impl App {
             column![
                 row![
                     text("ffmpeg")
-                        .size(14)
+                        .size(16)
                         .font(BOLD_FONT)
                         .color(p.text_primary),
                     text(ffmpeg_source)
-                        .size(12)
+                        .size(14)
                         .font(MONO_FONT)
                         .color(p.text_muted),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
                 text(ffmpeg_path_str)
-                    .size(12)
+                    .size(14)
                     .font(MONO_FONT)
                     .color(p.text_muted),
             ]
@@ -3074,13 +3075,13 @@ impl App {
                     container(Space::new().width(6).height(6))
                         .style(move |_| theme::dot(p.success)),
                     text(format!("v{ver} ready"))
-                        .size(12)
+                        .size(14)
                         .font(MONO_FONT)
                         .color(p.success),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
-                button(text("Restart").size(12).font(BOLD_FONT))
+                button(text("Restart").size(14).font(BOLD_FONT))
                     .padding([6, 12])
                     .style(theme::cta_button(p))
                     .on_press(Message::RestartAppPressed),
@@ -3090,7 +3091,7 @@ impl App {
             .into()
         } else if self.is_updating_app {
             text("Updating app...")
-                .size(12)
+                .size(14)
                 .font(MONO_FONT)
                 .color(p.text_muted)
                 .into()
@@ -3100,7 +3101,7 @@ impl App {
                 UpdateTarget::SelfReplace(_) => format!("Update to v{latest}"),
                 UpdateTarget::ManualReleasePage => format!("Download v{latest}"),
             };
-            let b = button(text(label).size(12).font(BOLD_FONT))
+            let b = button(text(label).size(14).font(BOLD_FONT))
                 .padding([6, 12])
                 .style(theme::cta_button(p));
             let btn: Element<'_, Message> = if self.active_download_count() > 0 {
@@ -3112,7 +3113,7 @@ impl App {
         } else {
             let status_el: Element<'_, Message> = if self.is_checking_app_update {
                 text("Checking...")
-                    .size(12)
+                    .size(14)
                     .font(MONO_FONT)
                     .color(p.text_muted)
                     .into()
@@ -3120,7 +3121,7 @@ impl App {
                 row![
                     container(Space::new().width(6).height(6))
                         .style(move |_| theme::dot(p.success)),
-                    text("Up to date").size(12).font(MONO_FONT).color(p.success),
+                    text("Up to date").size(14).font(MONO_FONT).color(p.success),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center)
@@ -3129,7 +3130,7 @@ impl App {
                 Space::new().width(0).into()
             };
 
-            let check_btn = button(text("Check").size(12))
+            let check_btn = button(text("Check").size(14))
                 .padding([6, 12])
                 .style(theme::subtle_button(p));
             let check_el: Element<'_, Message> = if self.is_checking_app_update {
@@ -3146,20 +3147,20 @@ impl App {
 
         let mut app_info = column![
             text("Application Update")
-                .size(14)
+                .size(16)
                 .font(BOLD_FONT)
                 .color(p.text_primary),
             text(format!("Installed version: v{CURRENT_VERSION}"))
-                .size(12)
+                .size(14)
                 .font(MONO_FONT)
                 .color(p.text_muted),
         ]
         .spacing(4);
 
         if let Some(err) = &self.app_update_error {
-            app_info = app_info.push(text(err).size(11).color(p.danger));
+            app_info = app_info.push(text(err).size(13).color(p.danger));
             app_info = app_info.push(
-                button(text("Open Release Page").size(12))
+                button(text("Open Release Page").size(14))
                     .padding([5, 10])
                     .style(theme::subtle_button(p))
                     .on_press(Message::OpenUrlPressed(RELEASES_PAGE_URL.to_string())),
@@ -3447,14 +3448,14 @@ mod tests {
         let standard = LayoutMetrics::from_window_width(1060.0);
         assert!(standard.split_download_hero);
         assert!(!standard.compact_header);
-        assert_eq!(standard.content_max_width, 980.0);
-        assert_eq!(standard.settings_max_width, 680.0);
+        assert_eq!(standard.content_max_width, 1040.0);
+        assert_eq!(standard.settings_max_width, 720.0);
         assert!(((standard.thumb_width / standard.thumb_height) - (16.0 / 9.0)).abs() < 0.02);
 
         let fullscreen = LayoutMetrics::from_window_width(1920.0);
         assert!(fullscreen.split_download_hero);
-        assert_eq!(fullscreen.content_max_width, 980.0);
-        assert_eq!(fullscreen.settings_max_width, 680.0);
+        assert_eq!(fullscreen.content_max_width, 1040.0);
+        assert_eq!(fullscreen.settings_max_width, 720.0);
         assert!(((fullscreen.thumb_width / fullscreen.thumb_height) - (16.0 / 9.0)).abs() < 0.02);
     }
 

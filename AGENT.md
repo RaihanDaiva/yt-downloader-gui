@@ -68,7 +68,10 @@ Struktur proyek (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_json
 ├── AGENT.md
 ├── .github/
 │   └── workflows/
-│       └── release.yml        # CI build rilis Linux .AppImage (+ zsync) & Windows .exe
+│       └── release.yml        # CI build rilis Linux .AppImage (+ zsync) & Windows Setup Installer (.exe)
+├── packaging/
+│   └── windows/
+│       └── installer.iss      # Skrip Inno Setup (per-user install, Start Menu & Desktop shortcut)
 ├── assets/
 │   ├── icon.svg               # Ikon vektor aplikasi (Linux AppImage / sumber aset)
 │   ├── icon.png               # Ikon 256x256 runtime window Iced (include_bytes!)
@@ -81,7 +84,7 @@ Struktur proyek (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_json
 └── src/
     ├── main.rs        # MVU Iced 0.14 (Top Nav Bar, Download, Queue + Pause/Resume, History + Filter, Settings)
     ├── deps.rs        # FR-07: Deteksi yt-dlp & ffmpeg, cek versi terbaru, & installer/updater yt-dlp & ffmpeg
-    ├── updater.rs     # FR-11: Cek rilis & self-updater aplikasi (Linux AppImage / Windows .exe)
+    ├── updater.rs     # FR-11: Cek rilis & self-updater aplikasi (Linux AppImage / Windows Setup silent upgrade)
     ├── url.rs         # FR-01: Validasi URL & proteksi option injection
     ├── metadata.rs    # FR-02 & FR-03: Parser JSON yt-dlp, format/resolusi, estimasi ukuran, args builder, thumbnail fetch
     ├── download.rs    # FR-05 & FR-06: Progress parser, stderr classifier, async download stream (kill_on_drop)
