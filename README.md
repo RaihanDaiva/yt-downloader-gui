@@ -1,16 +1,16 @@
-# YouTube Downloader Desktop
+# AVGet (Audio & Video Get)
 
-A lightweight, cross-platform desktop GUI wrapper for [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), built with **Rust** and the **Iced** GUI framework.
+A lightweight, cross-platform desktop GUI for [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) to download audio and video from YouTube, TikTok, Instagram, X, SoundCloud, and 1,000+ other sites—built with **Rust** and the **Iced** GUI framework.
 
-> **Current Release:** `v0.3.1` — Pre-built binaries are available on [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases).
+> **Current Release:** `v0.4.0` — Pre-built binaries are available on [GitHub Releases](https://github.com/RaihanDaiva/yt-downloader-gui/releases).
 
-![YouTube Downloader Desktop](docs/screenshots/download-view.jpg)
+![AVGet Desktop](docs/screenshots/download-view.jpg)
 
 ---
 
 ## Features
 
-- **URL Input & Validation** — Paste or enter YouTube video URLs with upfront validation before fetching.
+- **Universal URL Input & Validation** — Paste or enter video or playlist URLs from YouTube, TikTok, Instagram, X, SoundCloud, and other `yt-dlp`-supported platforms with upfront validation before fetching.
 - **Metadata & Thumbnail Preview** — Retrieves video title, channel, duration, thumbnail, and available resolutions via `yt-dlp --dump-json`, revealing download options once metadata is ready.
 - **Flexible Formats & Resolutions** — Download Video + Audio (`MP4`, `MKV` from 360p up to 4K) or Audio Only (`MP3`, `M4A`, `Opus`).
 - **Native Folder Picker** — Choose your output directory through the OS native folder dialog.
@@ -60,11 +60,13 @@ The application follows Iced's **MVU (Model–View–Update)** architecture with
 ## Requirements
 
 ### End-User
+
 - **OS:** Windows 10/11 (64-bit), Linux (x86_64 / ARM64, X11 or Wayland), or macOS 12+
 - **Hardware:** Dual-core 64-bit CPU, at least 2 GB free RAM, ~150 MB disk space (plus space for downloaded media)
 - **Runtime Dependencies:** `yt-dlp` and `ffmpeg` (from system `PATH` or installed in-app)
 
 ### Developer
+
 - **Rust Toolchain:** `rustup` & `cargo` (stable)
 - **Build Tools:** C linker (MSVC on Windows, `gcc` on Linux, or Xcode Command Line Tools on macOS) and `cmake` (required by `aws-lc-sys` via `reqwest`)
 - **Recommended Hardware:** Quad-core+ CPU, 8 GB+ RAM (16 GB recommended), at least 5 GB free disk space for `target/`

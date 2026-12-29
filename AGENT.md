@@ -1,6 +1,6 @@
 # AGENT.md
 
-Panduan kerja untuk AI agent dan kontributor pada proyek **YouTube Downloader Desktop** (Rust + Iced + `yt-dlp`).
+Panduan kerja untuk AI agent dan kontributor pada proyek **AVGet (Audio & Video Get)** (Rust + Iced + `yt-dlp`).
 
 ## 1. Gambaran Proyek
 Aplikasi desktop lintas platform (*Windows, Linux, macOS*) yang menjadi GUI *wrapper* untuk `yt-dlp`, dibangun dengan **Rust** dan framework GUI **Iced**.
@@ -29,10 +29,11 @@ Ikuti pembagian fase pada `docs/01_SRS.md`—selesaikan **Fase 1 (MVP)** terlebi
 - **Aktif (v0.2 — `FR-08`, `FR-10`, `FR-11` + Redesign UI & Release CI):**
   - Antrean (*queue*) multi-URL dengan batas unduhan paralel (1–5), kontrol Pause/Resume & Pause All, serta daftar *Recent Queue* (`FR-08`).
   - Riwayat unduhan persisten (`history.json` + timestamp + cache thumbnail), pencarian/filter riwayat, total ukuran, & aksi cepat buka file/folder (`FR-10`).
-  - Pengaturan tema (*Dark/Light*), folder default, batas paralel, *rate limit* (`-r`), **Install `ffmpeg`**, serta **In-App Self-Updater** untuk Linux AppImage & Windows `.exe` (`FR-11`).
+  - Playlist Picker (`--flat-playlist`, pilih sebagian / *Select All* lalu masukkan ke antrean sekaligus) (`FR-09`).
+  - Pengaturan tema (*Dark/Light*), **Desktop Notifications** saat unduhan/antrean selesai, folder default, batas paralel, *rate limit* (`-r`), **Install `ffmpeg`**, serta popup & **In-App Self-Updater** untuk Linux AppImage & Windows Setup Installer (`FR-11`).
   - Desain UI *Top Navigation Bar* responsif (palet karbon gelap + aksen crimson) + aset ikon aplikasi + workflow rilis `.github/workflows/release.yml`.
 - **Lanjutan (Ditunda):**
-  - Seleksi item *playlist* & unduh/embed subtitle (`FR-09`).
+  - Unduh/embed subtitle & cover thumbnail (`FR-09`).
 
 ## 4. Arsitektur & Tech Stack
 - **Pola Arsitektur:** MVU (*Model–View–Update*) bawaan `iced` dengan *worker* asinkron.
@@ -86,7 +87,8 @@ Struktur proyek (Rust edisi `2024` + `iced 0.14` + `tokio` + `serde`/`serde_json
     ├── deps.rs        # FR-07: Deteksi yt-dlp & ffmpeg, cek versi terbaru, & installer/updater yt-dlp & ffmpeg
     ├── updater.rs     # FR-11: Cek rilis & self-updater aplikasi (Linux AppImage / Windows Setup silent upgrade)
     ├── url.rs         # FR-01: Validasi URL & proteksi option injection
-    ├── metadata.rs    # FR-02 & FR-03: Parser JSON yt-dlp, format/resolusi, estimasi ukuran, args builder, thumbnail fetch
+    ├── metadata.rs    # FR-02, FR-03 & FR-09: Parser JSON video & playlist (--flat-playlist), format/resolusi, estimasi ukuran, args builder, thumbnail fetch
+    ├── notify.rs      # FR-11: Notifikasi desktop native lintas OS (notify-send / osascript / PowerShell Toast)
     ├── download.rs    # FR-05 & FR-06: Progress parser, stderr classifier, async download stream (kill_on_drop)
     ├── storage.rs     # FR-10 & FR-11: Persistensi settings.json & history.json, cache thumbnail, timestamp, open file/folder
     ├── theme.rs       # Palet warna (Neutral Carbon + Crimson / Light) & styling komponen Iced

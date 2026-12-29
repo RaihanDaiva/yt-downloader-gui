@@ -1,5 +1,5 @@
 # System Requirement Specification (SRS)
-**Nama Proyek:** YouTube Downloader Desktop (Rust + Iced + `yt-dlp`)  
+**Nama Proyek:** AVGet — Audio & Video Get (Rust + Iced + `yt-dlp`)  
 **Versi Dokumen:** 1.3  
 **Status:** Aktif (v0.2 — MVP + Redesign UI, Queue, History, Settings, Updater, CI Release)  
 
@@ -24,9 +24,9 @@ Pengembangan fitur dibagi menjadi dua fase: **MVP (Fase 1)** untuk fungsionalita
 | **FR-06** | Kontrol Proses | Pengguna dapat membatalkan (*cancel*) unduhan yang sedang berjalan dan menghentikan proses `yt-dlp` terkait secara bersih. | MVP |
 | **FR-07** | Deteksi & Install/Update Dependensi | Sistem memeriksa ketersediaan binary `yt-dlp` dan `ffmpeg` saat aplikasi dibuka (prioritas: folder data aplikasi *managed*, *bundled*, lalu `PATH` sistem), menampilkan versi `yt-dlp` aktif, memberi peringatan jika tidak ditemukan, serta menyediakan tombol **Install / Update yt-dlp** dan **Install ffmpeg** langsung dari GUI (unduh binary resmi GitHub Releases ke folder data aplikasi + bersihkan cache). | MVP |
 | **FR-08** | Antrean (Queue) | Pengguna dapat menambahkan banyak URL sekaligus ke dalam daftar antrean dengan batas jumlah unduhan paralel yang bisa diatur (1–5 bersamaan, default 3), kontrol **Pause / Resume** per item maupun **Pause All / Resume All** (berbasis `.part` resume `yt-dlp`), disertai ringkasan *Recent Queue* di halaman *Download* dan halaman *Queue* lengkap dengan *progress line* dan total kecepatan. | Aktif (v0.2) |
-| **FR-09** | Dukungan Playlist & Subtitle | Pengguna dapat memilih video tertentu dari *playlist* serta mengunduh atau menyematkan (*embed*) subtitle dan *thumbnail*. | Lanjutan |
+| **FR-09** | Playlist Picker & Subtitle | Pengguna dapat memilih video tertentu dari *playlist* (`--flat-playlist`, *Select All* / centang manual) untuk dimasukkan sekaligus ke antrean (Aktif); dukungan unduh/embed subtitle dan *thumbnail* tetap di tahap lanjutan. | Aktif sebagian |
 | **FR-10** | Riwayat & Aksi Cepat | Sistem menyimpan riwayat unduhan secara lokal (`history.json` beserta timestamp & cache thumbnail lokal), menyediakan pencarian/filter riwayat, total ukuran unduhan, serta aksi cepat untuk langsung membuka file atau membuka folder tujuannya. | Aktif (v0.2) |
-| **FR-11** | Pengaturan & App Self-Update | Pengguna dapat mengubah tema (*Dark/Light*), folder *default*, batas unduhan paralel, batas kecepatan (*rate limit*), memantau/memasang/memperbarui `yt-dlp` & `ffmpeg`, serta memeriksa dan memperbarui binary aplikasi sendiri langsung dari GUI (self-replace `$APPIMAGE` di Linux, silent upgrade installer Inno Setup `yt-downloader-setup-x86_64.exe` di Windows, dengan fallback ke halaman GitHub Releases). | Aktif (v0.2) |
+| **FR-11** | Pengaturan, Notifikasi & App Self-Update | Pengguna dapat mengubah tema (*Dark/Light*), mengaktifkan/menonaktifkan **Desktop Notifications** saat unduhan/antrean selesai, mengatur folder *default*, batas unduhan paralel, batas kecepatan (*rate limit*), memantau/memasang/memperbarui `yt-dlp` & `ffmpeg`, serta menerima popup notifikasi pembaruan aplikasi dan memperbarui binary langsung dari GUI (self-replace `$APPIMAGE` di Linux, silent upgrade installer Inno Setup `yt-downloader-setup-x86_64.exe` di Windows, dengan fallback ke halaman GitHub Releases). | Aktif (v0.2) |
 
 ---
 
