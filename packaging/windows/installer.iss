@@ -1,22 +1,22 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.1"
+  #define MyAppVersion "0.4.0"
 #endif
 
 [Setup]
 AppId={{8E9A7B2C-4F1D-4C3A-9D6E-1B2C3D4E5F60}
-AppName=YouTube Downloader
+AppName=AVGet
 AppVersion={#MyAppVersion}
-AppVerName=YouTube Downloader {#MyAppVersion}
+AppVerName=AVGet {#MyAppVersion}
 AppPublisher=RaihanDaiva
 AppPublisherURL=https://github.com/RaihanDaiva/yt-downloader-gui
 AppSupportURL=https://github.com/RaihanDaiva/yt-downloader-gui/issues
-DefaultDirName={autopf}\YouTube Downloader
+DefaultDirName={autopf}\AVGet
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputBaseFilename=yt-downloader-setup-x86_64
 SetupIconFile=..\..\assets\icon.ico
 UninstallDisplayIcon={app}\yt-downloader.exe
-UninstallDisplayName=YouTube Downloader
+UninstallDisplayName=AVGet
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -34,9 +34,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\..\target\release\yt-downloader.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\YouTube Downloader"; Filename: "{app}\yt-downloader.exe"
-Name: "{autodesktop}\YouTube Downloader"; Filename: "{app}\yt-downloader.exe"; Tasks: desktopicon
+Name: "{autoprograms}\AVGet"; Filename: "{app}\yt-downloader.exe"
+Name: "{autodesktop}\AVGet"; Filename: "{app}\yt-downloader.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\yt-downloader.exe"; Description: "{cm:LaunchProgram,YouTube Downloader}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\yt-downloader.exe"; Description: "{cm:LaunchProgram,AVGet}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\yt-downloader.exe"; Flags: nowait postinstall skipifnotsilent
