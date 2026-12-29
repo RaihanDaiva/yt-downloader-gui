@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=YouTube Downloader
-Comment=Cross-platform desktop GUI wrapper for yt-dlp built with Rust and Iced
+Name=AVGet
+Comment=AVGet (Audio & Video Get) — Cross-platform desktop GUI for yt-dlp built with Rust and Iced
 Exec=yt-downloader
 Icon=yt-downloader
 Terminal=false

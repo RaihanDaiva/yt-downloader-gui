@@ -1,16 +1,46 @@
 use crate::download::{ProcessGroupGuard, configure_process_group, hide_console_window};
+use iced::futures::{SinkExt, Stream};
+use iced::stream;
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::process::Command;
+use tokio::sync::Semaphore;
 
 pub const PROGRESS_TEMPLATE: &str = "download:PROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.status)s";
 pub const FINAL_PATH_PRINT: &str = "after_move:FINAL_PATH|%(filepath)s";
+pub const MAX_PLAYLIST_ITEMS: usize = 100;
 const MAX_THUMBNAIL_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PLAYLIST_THUMB_BYTES: usize = 1024 * 1024;
 const METADATA_TIMEOUT_SECS: u64 = 30;
+const PLAYLIST_TIMEOUT_SECS: u64 = 45;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaylistEntry {
+    pub title: String,
+    pub channel: String,
+    pub duration_secs: Option<u64>,
+    pub thumbnail_url: Option<String>,
+    pub url: String,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaylistMetadata {
+    pub title: String,
+    pub channel: String,
+    pub entries: Vec<PlaylistEntry>,
+    pub truncated: bool,
+}
+
+pub fn is_pure_playlist_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("/playlist?") || lower.ends_with("/playlist")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoMetadata {
@@ -192,9 +222,17 @@ struct RawMetadata {
     #[serde(default)]
     duration: Option<f64>,
     #[serde(default)]
+    duration_string: Option<String>,
+    #[serde(default)]
     thumbnail: Option<String>,
     #[serde(default)]
     formats: Option<Vec<RawFormat>>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RawFragment {
+    #[serde(default)]
+    duration: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -203,6 +241,10 @@ struct RawFormat {
     width: Option<u32>,
     #[serde(default)]
     height: Option<u32>,
+    #[serde(default)]
+    duration: Option<f64>,
+    #[serde(default)]
+    fragments: Option<Vec<RawFragment>>,
     #[serde(default)]
     filesize: Option<u64>,
     #[serde(default)]
@@ -217,6 +259,60 @@ struct RawFormat {
     tbr: Option<f64>,
     #[serde(default)]
     abr: Option<f64>,
+}
+
+fn parse_duration_string(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parts: Option<Vec<u64>> = trimmed
+        .split(':')
+        .map(|p| p.trim().parse::<u64>().ok())
+        .collect();
+    let parts = parts?;
+    let total = match parts.as_slice() {
+        [s] => *s,
+        [m, s] => m.saturating_mul(60).saturating_add(*s),
+        [h, m, s] => h
+            .saturating_mul(3600)
+            .saturating_add(m.saturating_mul(60))
+            .saturating_add(*s),
+        _ => return None,
+    };
+    (total > 0).then_some(total)
+}
+
+fn extract_duration_secs(
+    duration: Option<f64>,
+    duration_string: Option<&str>,
+    formats: &[RawFormat],
+) -> Option<u64> {
+    if let Some(d) = duration.filter(|d| d.is_finite() && *d > 0.0) {
+        return Some(d.round().max(1.0) as u64);
+    }
+    if let Some(s) = duration_string
+        && let Some(secs) = parse_duration_string(s)
+    {
+        return Some(secs);
+    }
+    for f in formats {
+        if let Some(d) = f.duration.filter(|d| d.is_finite() && *d > 0.0) {
+            return Some(d.round().max(1.0) as u64);
+        }
+    }
+    for f in formats {
+        if let Some(frags) = &f.fragments {
+            let sum: f64 = frags
+                .iter()
+                .filter_map(|fr| fr.duration.filter(|d| d.is_finite() && *d > 0.0))
+                .sum();
+            if sum > 0.0 {
+                return Some(sum.round().max(1.0) as u64);
+            }
+        }
+    }
+    None
 }
 
 fn estimate_format_bytes(
@@ -263,14 +359,11 @@ pub fn parse_metadata_json(raw: &str, original_url: &str) -> Result<VideoMetadat
         .or_else(|| parsed.uploader.filter(|s| !s.trim().is_empty()))
         .unwrap_or_else(|| "Unknown".to_string());
 
-    let duration_secs = parsed
-        .duration
-        .filter(|d| d.is_finite() && *d >= 0.0)
-        .map(|d| d.round() as u64);
+    let formats = parsed.formats.as_deref().unwrap_or(&[]);
+    let duration_secs =
+        extract_duration_secs(parsed.duration, parsed.duration_string.as_deref(), formats);
 
     let thumbnail_url = parsed.thumbnail.filter(|s| !s.trim().is_empty());
-
-    let formats = parsed.formats.unwrap_or_default();
 
     let mut available_resolutions: Vec<Resolution> = Vec::new();
     let mut best_audio_bytes: Option<u64> = None;
@@ -278,7 +371,7 @@ pub fn parse_metadata_json(raw: &str, original_url: &str) -> Result<VideoMetadat
         std::collections::BTreeMap::new();
     let mut has_stereo_audio = false;
 
-    for f in &formats {
+    for f in formats {
         let has_audio = f
             .acodec
             .as_deref()
@@ -490,6 +583,242 @@ pub async fn fetch_metadata(yt_dlp: PathBuf, url: String) -> Result<VideoMetadat
     parse_metadata_json(&stdout, &url)
 }
 
+#[derive(Debug, Deserialize, Default)]
+struct RawPlaylist {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    channel: Option<String>,
+    #[serde(default)]
+    uploader: Option<String>,
+    #[serde(default)]
+    entries: Option<Vec<Option<RawPlaylistEntry>>>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RawThumbnail {
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    width: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RawPlaylistEntry {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    channel: Option<String>,
+    #[serde(default)]
+    uploader: Option<String>,
+    #[serde(default)]
+    duration: Option<f64>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    webpage_url: Option<String>,
+    #[serde(default)]
+    thumbnails: Option<Vec<RawThumbnail>>,
+}
+
+fn pick_playlist_thumbnail_url(entry: &RawPlaylistEntry) -> Option<String> {
+    if let Some(thumbs) = &entry.thumbnails {
+        let mut candidates: Vec<(bool, u32, &str)> = thumbs
+            .iter()
+            .filter_map(|t| {
+                let u = t.url.as_deref().map(str::trim)?;
+                if !(u.starts_with("https://") || u.starts_with("http://")) {
+                    return None;
+                }
+                let is_webp = u.to_ascii_lowercase().contains(".webp");
+                Some((is_webp, t.width.unwrap_or(0), u))
+            })
+            .collect();
+
+        // Prefer non-webp compact thumbnails (~160..=480px) first
+        if let Some((_, _, best)) = candidates
+            .iter()
+            .filter(|(is_webp, w, _)| !*is_webp && *w >= 160 && *w <= 480)
+            .min_by_key(|(_, w, _)| *w)
+        {
+            return Some((*best).to_string());
+        }
+        candidates.sort_by_key(|(is_webp, w, _)| (*is_webp, *w));
+        if let Some((is_webp, _, first)) = candidates.first()
+            && !*is_webp
+        {
+            return Some((*first).to_string());
+        }
+    }
+
+    if let Some(id) = entry.id.as_deref().map(str::trim).filter(|s| {
+        s.len() == 11
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    }) {
+        return Some(format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"));
+    }
+
+    entry
+        .thumbnails
+        .as_deref()
+        .and_then(|ts| ts.iter().find_map(|t| t.url.clone()))
+}
+
+fn resolve_playlist_entry_url(entry: &RawPlaylistEntry) -> Option<String> {
+    if let Some(u) = entry.url.as_deref().map(str::trim)
+        && (u.starts_with("https://") || u.starts_with("http://"))
+    {
+        return Some(u.to_string());
+    }
+    if let Some(u) = entry.webpage_url.as_deref().map(str::trim)
+        && (u.starts_with("https://") || u.starts_with("http://"))
+    {
+        return Some(u.to_string());
+    }
+    let id = entry
+        .id
+        .as_deref()
+        .or(entry.url.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.chars().any(|c| c.is_whitespace() || c.is_control()))?;
+    Some(format!("https://www.youtube.com/watch?v={id}"))
+}
+
+pub fn build_playlist_args(url: &str) -> Vec<String> {
+    vec![
+        "--flat-playlist".to_string(),
+        "--yes-playlist".to_string(),
+        "--dump-single-json".to_string(),
+        "--no-warnings".to_string(),
+        "--playlist-end".to_string(),
+        MAX_PLAYLIST_ITEMS.to_string(),
+        "--".to_string(),
+        url.to_string(),
+    ]
+}
+
+pub fn parse_playlist_json(raw: &str) -> Result<PlaylistMetadata, String> {
+    if raw.trim().is_empty() {
+        return Err("yt-dlp returned empty playlist output.".to_string());
+    }
+
+    let parsed: RawPlaylist = serde_json::Deserializer::from_str(raw)
+        .into_iter::<RawPlaylist>()
+        .next()
+        .ok_or_else(|| "yt-dlp returned empty playlist output.".to_string())?
+        .map_err(|e| format!("Failed to parse playlist JSON from yt-dlp: {e}"))?;
+
+    let title = parsed
+        .title
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "Untitled Playlist".to_string());
+
+    let playlist_channel = parsed
+        .channel
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| parsed.uploader.filter(|s| !s.trim().is_empty()))
+        .unwrap_or_else(|| "Unknown".to_string());
+
+    let raw_entries = parsed.entries.unwrap_or_default();
+    let truncated = raw_entries.len() >= MAX_PLAYLIST_ITEMS;
+
+    let mut entries = Vec::new();
+    for item in raw_entries.into_iter().flatten() {
+        let entry_title = item.title.as_deref().map(str::trim).unwrap_or_default();
+        if entry_title.eq_ignore_ascii_case("[Deleted video]")
+            || entry_title.eq_ignore_ascii_case("[Private video]")
+            || entry_title.eq_ignore_ascii_case("[Unavailable video]")
+        {
+            continue;
+        }
+        let Some(url) = resolve_playlist_entry_url(&item) else {
+            continue;
+        };
+        let thumbnail_url = pick_playlist_thumbnail_url(&item);
+        let channel = item
+            .channel
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| item.uploader.filter(|s| !s.trim().is_empty()))
+            .unwrap_or_else(|| playlist_channel.clone());
+        let duration_secs = item
+            .duration
+            .filter(|d| d.is_finite() && *d >= 0.0)
+            .map(|d| d.round() as u64);
+
+        entries.push(PlaylistEntry {
+            title: if entry_title.is_empty() {
+                "Untitled".to_string()
+            } else {
+                entry_title.to_string()
+            },
+            channel,
+            duration_secs,
+            thumbnail_url,
+            url,
+            selected: true,
+        });
+    }
+
+    if entries.is_empty() {
+        return Err("No downloadable videos found in this playlist.".to_string());
+    }
+
+    Ok(PlaylistMetadata {
+        title,
+        channel: playlist_channel,
+        entries,
+        truncated,
+    })
+}
+
+pub async fn fetch_playlist(yt_dlp: PathBuf, url: String) -> Result<PlaylistMetadata, String> {
+    let args = build_playlist_args(&url);
+    let mut cmd = Command::new(yt_dlp);
+    cmd.args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    configure_process_group(&mut cmd);
+    hide_console_window(&mut cmd);
+
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to launch yt-dlp: {e}"))?;
+    let mut pgroup_guard = child.id().map(ProcessGroupGuard::new);
+
+    let output = tokio::time::timeout(
+        Duration::from_secs(PLAYLIST_TIMEOUT_SECS),
+        child.wait_with_output(),
+    )
+    .await
+    .map_err(|_| {
+        format!(
+            "Playlist request timed out ({PLAYLIST_TIMEOUT_SECS}s) — please check your internet connection."
+        )
+    })?
+    .map_err(|e| format!("Failed to launch yt-dlp: {e}"))?;
+
+    if let Some(guard) = pgroup_guard.as_mut() {
+        guard.disarm();
+    }
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let msg = stderr.trim();
+        return Err(if msg.is_empty() {
+            format!("yt-dlp exited with code {:?}.", output.status.code())
+        } else {
+            msg.to_string()
+        });
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_playlist_json(&stdout)
+}
+
 fn exceeds_thumbnail_limit(content_length: Option<u64>) -> bool {
     content_length.is_some_and(|len| len > MAX_THUMBNAIL_BYTES as u64)
 }
@@ -512,6 +841,62 @@ pub async fn fetch_thumbnail(url: String) -> Option<Vec<u8>> {
         bytes.extend_from_slice(&chunk);
     }
     Some(bytes)
+}
+
+async fn fetch_small_thumbnail(client: &reqwest::Client, url: &str) -> Option<Vec<u8>> {
+    let mut resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success()
+        || resp
+            .content_length()
+            .is_some_and(|len| len > MAX_PLAYLIST_THUMB_BYTES as u64)
+    {
+        return None;
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await.ok()? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_PLAYLIST_THUMB_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    (!bytes.is_empty()).then_some(bytes)
+}
+
+pub fn playlist_thumbnails_stream(
+    items: Vec<(usize, String)>,
+) -> impl Stream<Item = (usize, Vec<u8>)> {
+    stream::channel(
+        32,
+        move |output: iced::futures::channel::mpsc::Sender<(usize, Vec<u8>)>| async move {
+            let Ok(client) = reqwest::Client::builder()
+                .timeout(Duration::from_secs(8))
+                .build()
+            else {
+                return;
+            };
+            let sem = Arc::new(Semaphore::new(6));
+            let mut handles = Vec::with_capacity(items.len());
+
+            for (idx, url) in items {
+                let Ok(permit) = sem.clone().acquire_owned().await else {
+                    break;
+                };
+                let client = client.clone();
+                let mut tx = output.clone();
+                handles.push(tokio::spawn(async move {
+                    let _permit = permit;
+                    if let Some(bytes) = fetch_small_thumbnail(&client, &url).await {
+                        let _ = tx.send((idx, bytes)).await;
+                    }
+                }));
+            }
+
+            for h in handles {
+                let _ = h.await;
+            }
+        },
+    )
 }
 
 #[cfg(test)]
@@ -672,5 +1057,78 @@ mod tests {
         )));
         assert!(!exceeds_thumbnail_limit(Some(1024)));
         assert!(!exceeds_thumbnail_limit(None));
+    }
+
+    #[test]
+    fn detects_pure_playlist_urls_and_parses_playlist_json() {
+        assert!(is_pure_playlist_url(
+            "https://www.youtube.com/playlist?list=PL123"
+        ));
+        assert!(!is_pure_playlist_url(
+            "https://www.youtube.com/watch?v=abc&list=PL123"
+        ));
+
+        let args = build_playlist_args("https://www.youtube.com/watch?v=abc&list=PL123");
+        assert!(args.contains(&"--flat-playlist".to_string()));
+        assert!(args.contains(&"--yes-playlist".to_string()));
+        assert!(args.contains(&"--dump-single-json".to_string()));
+
+        let json = r#"{
+            "title": "Rust Talks",
+            "uploader": "Conf",
+            "entries": [
+                {"id": "dQw4w9WgXcQ", "title": "Async Rust", "duration": 600, "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "thumbnails": [{"url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg", "width": 320}]},
+                {"id": "del1", "title": "[Deleted video]"},
+                {"id": "abcdefghijk", "title": "Iced UI", "duration": 420},
+                null
+            ]
+        }"#;
+        let pl = parse_playlist_json(json).unwrap();
+        assert_eq!(pl.title, "Rust Talks");
+        assert_eq!(pl.entries.len(), 2);
+        assert_eq!(pl.entries[0].title, "Async Rust");
+        assert_eq!(
+            pl.entries[0].thumbnail_url.as_deref(),
+            Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg")
+        );
+        assert_eq!(
+            pl.entries[1].url,
+            "https://www.youtube.com/watch?v=abcdefghijk"
+        );
+        assert_eq!(
+            pl.entries[1].thumbnail_url.as_deref(),
+            Some("https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg")
+        );
+        assert!(pl.entries.iter().all(|e| e.selected));
+        assert!(!pl.truncated);
+    }
+
+    #[test]
+    fn extracts_fallback_duration_from_string_formats_and_fragments() {
+        let from_str =
+            r#"{"title":"IG Reel","duration":null,"duration_string":"0:23","formats":[]}"#;
+        assert_eq!(
+            parse_metadata_json(from_str, "https://instagram.com/reel/abc")
+                .unwrap()
+                .duration_secs,
+            Some(23)
+        );
+
+        let from_frags = r#"{"title":"IG DASH","duration":0,"formats":[{"width":720,"height":1280,"fragments":[{"duration":4.2},{"duration":5.8}]}]}"#;
+        assert_eq!(
+            parse_metadata_json(from_frags, "https://instagram.com/p/abc")
+                .unwrap()
+                .duration_secs,
+            Some(10)
+        );
+
+        let truly_missing =
+            r#"{"title":"IG Embed","duration":0,"formats":[{"width":720,"height":1280}]}"#;
+        assert_eq!(
+            parse_metadata_json(truly_missing, "https://instagram.com/p/xyz")
+                .unwrap()
+                .duration_secs,
+            None
+        );
     }
 }

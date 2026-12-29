@@ -4,6 +4,7 @@ mod deps;
 mod download;
 mod icons;
 mod metadata;
+mod notify;
 mod storage;
 mod theme;
 mod updater;
@@ -18,9 +19,11 @@ use crate::download::{
     format_eta, format_speed,
 };
 use crate::metadata::{
-    AudioFormat, DownloadMode, DownloadOptions, Resolution, VideoContainer, VideoMetadata,
-    build_download_args, fetch_metadata, fetch_thumbnail, format_duration,
+    AudioFormat, DownloadMode, DownloadOptions, MAX_PLAYLIST_ITEMS, PlaylistMetadata, Resolution,
+    VideoContainer, VideoMetadata, build_download_args, fetch_metadata, fetch_playlist,
+    fetch_thumbnail, format_duration, is_pure_playlist_url, playlist_thumbnails_stream,
 };
+use crate::notify::send_desktop_notification;
 use crate::storage::{
     AppSettings, AppTheme, HistoryEntry, format_relative_timestamp, history_thumbnail_path,
     load_history, load_settings, now_unix_secs, open_path, open_url, remove_history_thumbnail,
@@ -40,10 +43,14 @@ use iced::widget::{
     Space, button, column, container, image, progress_bar, responsive, row, scrollable, stack,
     text, text_input,
 };
-use iced::{Alignment, Color, ContentFit, Element, Length, Padding, Size, Task, Theme, window};
+use iced::{
+    Alignment, Color, ContentFit, Element, Length, Padding, Size, Subscription, Task, Theme, time,
+    window,
+};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
@@ -55,7 +62,7 @@ const BOLD_FONT: Font = Font {
 const MONO_FONT: Font = Font::MONOSPACE;
 
 const MONO_BOLD_FONT: Font = Font {
-    weight: Weight::Semibold,
+    weight: Weight::Bold,
     ..Font::MONOSPACE
 };
 
@@ -122,8 +129,9 @@ impl LayoutMetrics {
 
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
-        .title("YouTube Downloader")
+        .title("AVGet")
         .theme(App::theme)
+        .subscription(App::subscription)
         .window(window_settings())
         .run()
 }
@@ -215,14 +223,24 @@ struct App {
     is_updating_app: bool,
     app_updated_version: Option<String>,
     app_update_error: Option<String>,
+    update_toast_dismissed: bool,
 
     url_input: String,
     is_fetching: bool,
+    is_fetching_playlist: bool,
+    spinner_tick: u32,
     fetch_job_id: u64,
     fetch_handle: Option<Handle>,
     metadata: Option<VideoMetadata>,
+    playlist: Option<PlaylistMetadata>,
+    playlist_thumbnails: HashMap<usize, (image::Handle, Arc<[u8]>)>,
+    playlist_thumbs_handle: Option<Handle>,
     thumbnail: Option<image::Handle>,
     thumbnail_bytes: Option<Arc<[u8]>>,
+
+    batch_completed_count: usize,
+    batch_failed_count: usize,
+    last_completed_title: Option<String>,
 
     mode: DownloadMode,
     video_container: VideoContainer,
@@ -250,15 +268,23 @@ enum Message {
     UpdateAppPressed,
     AppUpdated(Result<String, String>),
     RestartAppPressed,
+    DismissUpdateToast,
     OpenUrlPressed(String),
 
     UrlChanged(String),
     PasteClipboardPressed,
     ClipboardLoaded(Option<String>),
     FetchPressed,
+    LoadPlaylistPressed,
     CancelFetchPressed,
+    SpinnerTick,
     MetadataFetched(u64, Result<VideoMetadata, String>),
+    PlaylistFetched(u64, Result<PlaylistMetadata, String>),
+    PlaylistThumbnailLoaded(u64, usize, Vec<u8>),
     ThumbnailLoaded(u64, Option<Vec<u8>>),
+    TogglePlaylistItem(usize),
+    SelectAllPlaylist(bool),
+    DownloadPlaylistPressed,
 
     ModeSelected(DownloadMode),
     VideoContainerSelected(VideoContainer),
@@ -284,6 +310,7 @@ enum Message {
     ClearHistory,
 
     ThemeSelected(AppTheme),
+    DesktopNotificationsToggled(bool),
     PickDefaultFolderPressed,
     DefaultFolderPicked(Option<PathBuf>),
     MaxConcurrentSelected(usize),
@@ -335,13 +362,22 @@ impl App {
             is_updating_app: false,
             app_updated_version: None,
             app_update_error: None,
+            update_toast_dismissed: false,
             url_input: String::new(),
             is_fetching: false,
+            is_fetching_playlist: false,
+            spinner_tick: 0,
             fetch_job_id: 0,
             fetch_handle: None,
             metadata: None,
+            playlist: None,
+            playlist_thumbnails: HashMap::new(),
+            playlist_thumbs_handle: None,
             thumbnail: None,
             thumbnail_bytes: None,
+            batch_completed_count: 0,
+            batch_failed_count: 0,
+            last_completed_title: None,
             mode: DownloadMode::VideoAudio,
             video_container: VideoContainer::Mp4,
             audio_format: AudioFormat::Mp3,
@@ -372,8 +408,10 @@ impl App {
         let settings = AppSettings {
             theme: AppTheme::Dark,
             default_output_dir: PathBuf::from("/tmp"),
+            output_dir_customized: false,
             max_concurrent_downloads: 2,
             rate_limit: String::new(),
+            desktop_notifications: true,
         };
         Self {
             active_tab: ActiveTab::Download,
@@ -402,13 +440,22 @@ impl App {
             is_updating_app: false,
             app_updated_version: None,
             app_update_error: None,
+            update_toast_dismissed: false,
             url_input: String::new(),
             is_fetching: false,
+            is_fetching_playlist: false,
+            spinner_tick: 0,
             fetch_job_id: 0,
             fetch_handle: None,
             metadata: None,
+            playlist: None,
+            playlist_thumbnails: HashMap::new(),
+            playlist_thumbs_handle: None,
             thumbnail: None,
             thumbnail_bytes: None,
+            batch_completed_count: 0,
+            batch_failed_count: 0,
+            last_completed_title: None,
             mode: DownloadMode::VideoAudio,
             video_container: VideoContainer::Mp4,
             audio_format: AudioFormat::Mp3,
@@ -421,6 +468,14 @@ impl App {
 
     fn theme(&self) -> Theme {
         theme::iced_theme(self.settings.theme)
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        if self.is_fetching {
+            time::every(Duration::from_millis(50)).map(|_| Message::SpinnerTick)
+        } else {
+            Subscription::none()
+        }
     }
 
     fn active_download_count(&self) -> usize {
@@ -505,6 +560,9 @@ impl App {
                 continue;
             }
 
+            if self.persist_to_disk {
+                let _ = std::fs::create_dir_all(&item.options.output_dir);
+            }
             let args = build_download_args(&item.url, &item.options, ffmpeg.as_deref());
             let item_id = item.id;
             item.status = QueueStatus::Starting;
@@ -629,6 +687,7 @@ impl App {
                 }
                 self.is_checking_app_update = true;
                 self.app_update_error = None;
+                self.update_toast_dismissed = false;
                 Task::perform(fetch_latest_app_version(), Message::LatestAppVersionLoaded)
             }
             Message::LatestAppVersionLoaded(ver) => {
@@ -642,6 +701,7 @@ impl App {
                 if self.is_updating_app || self.active_download_count() > 0 {
                     return Task::none();
                 }
+                self.update_toast_dismissed = false;
                 let version = self
                     .latest_app_version
                     .clone()
@@ -666,6 +726,7 @@ impl App {
                     Ok(ver) => {
                         self.app_updated_version = Some(ver);
                         self.app_update_error = None;
+                        self.update_toast_dismissed = false;
                     }
                     Err(err) => {
                         self.app_update_error = Some(err);
@@ -681,6 +742,10 @@ impl App {
                 }
                 Task::none()
             }
+            Message::DismissUpdateToast => {
+                self.update_toast_dismissed = true;
+                Task::none()
+            }
             Message::OpenUrlPressed(url) => {
                 if let Err(err) = open_url(&url) {
                     self.action_notice = Some(err);
@@ -690,6 +755,9 @@ impl App {
             Message::UrlChanged(value) => {
                 if value != self.url_input {
                     self.metadata = None;
+                    self.playlist = None;
+                    self.playlist_thumbnails.clear();
+                    self.playlist_thumbs_handle = None;
                     self.thumbnail = None;
                     self.thumbnail_bytes = None;
                 }
@@ -704,6 +772,9 @@ impl App {
                     if !trimmed.is_empty() {
                         if trimmed != self.url_input {
                             self.metadata = None;
+                            self.playlist = None;
+                            self.playlist_thumbnails.clear();
+                            self.playlist_thumbs_handle = None;
                             self.thumbnail = None;
                             self.thumbnail_bytes = None;
                         }
@@ -737,14 +808,70 @@ impl App {
                 self.error_message = None;
                 self.is_fetching = true;
                 self.metadata = None;
+                self.playlist = None;
+                self.playlist_thumbnails.clear();
+                self.playlist_thumbs_handle = None;
                 self.thumbnail = None;
                 self.thumbnail_bytes = None;
 
                 self.fetch_job_id += 1;
                 let job_id = self.fetch_job_id;
 
-                let (task, handle) = Task::perform(fetch_metadata(yt_dlp, validated), move |res| {
-                    Message::MetadataFetched(job_id, res)
+                if is_pure_playlist_url(&validated) {
+                    self.is_fetching_playlist = true;
+                    let (task, handle) =
+                        Task::perform(fetch_playlist(yt_dlp, validated), move |res| {
+                            Message::PlaylistFetched(job_id, res)
+                        })
+                        .abortable();
+                    self.fetch_handle = Some(handle.abort_on_drop());
+                    task
+                } else {
+                    self.is_fetching_playlist = false;
+                    let (task, handle) =
+                        Task::perform(fetch_metadata(yt_dlp, validated), move |res| {
+                            Message::MetadataFetched(job_id, res)
+                        })
+                        .abortable();
+                    self.fetch_handle = Some(handle.abort_on_drop());
+                    task
+                }
+            }
+            Message::LoadPlaylistPressed => {
+                if self.is_updating_yt_dlp {
+                    return Task::none();
+                }
+
+                let Some(yt_dlp) = self.deps.yt_dlp.clone() else {
+                    self.error_message =
+                        Some("yt-dlp binary not found. Click 'Install yt-dlp' first.".to_string());
+                    return Task::none();
+                };
+
+                let validated = match validate_url(&self.url_input) {
+                    Ok(u) => u,
+                    Err(err) => {
+                        self.error_message = Some(err);
+                        return Task::none();
+                    }
+                };
+
+                self.active_tab = ActiveTab::Download;
+                self.error_message = None;
+                self.is_fetching = true;
+                self.is_fetching_playlist = true;
+                self.metadata = None;
+                self.playlist = None;
+                self.playlist_thumbnails.clear();
+                self.playlist_thumbs_handle = None;
+                self.thumbnail = None;
+                self.thumbnail_bytes = None;
+
+                self.fetch_job_id += 1;
+                let job_id = self.fetch_job_id;
+
+                let (task, handle) = Task::perform(fetch_playlist(yt_dlp, validated), move |res| {
+                    Message::PlaylistFetched(job_id, res)
                 })
                 .abortable();
                 self.fetch_handle = Some(handle.abort_on_drop());
@@ -753,7 +880,13 @@ impl App {
             Message::CancelFetchPressed => {
                 self.fetch_job_id += 1;
                 self.fetch_handle = None;
+                self.playlist_thumbs_handle = None;
                 self.is_fetching = false;
+                self.is_fetching_playlist = false;
+                Task::none()
+            }
+            Message::SpinnerTick => {
+                self.spinner_tick = self.spinner_tick.wrapping_add(1);
                 Task::none()
             }
             Message::MetadataFetched(job_id, result) => {
@@ -762,6 +895,7 @@ impl App {
                 }
 
                 self.is_fetching = false;
+                self.is_fetching_playlist = false;
                 self.fetch_handle = None;
 
                 match result {
@@ -783,6 +917,164 @@ impl App {
                     }
                 }
                 Task::none()
+            }
+            Message::PlaylistFetched(job_id, result) => {
+                if job_id != self.fetch_job_id {
+                    return Task::none();
+                }
+
+                self.is_fetching = false;
+                self.is_fetching_playlist = false;
+                self.fetch_handle = None;
+
+                match result {
+                    Ok(pl) => {
+                        let thumb_jobs: Vec<(usize, String)> = pl
+                            .entries
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, e)| e.thumbnail_url.clone().map(|u| (i, u)))
+                            .collect();
+                        self.playlist = Some(pl);
+                        self.playlist_thumbnails.clear();
+
+                        if !thumb_jobs.is_empty() {
+                            let (task, handle) =
+                                Task::run(playlist_thumbnails_stream(thumb_jobs), move |(i, b)| {
+                                    Message::PlaylistThumbnailLoaded(job_id, i, b)
+                                })
+                                .abortable();
+                            self.playlist_thumbs_handle = Some(handle.abort_on_drop());
+                            return task;
+                        }
+                    }
+                    Err(raw_err) => {
+                        self.error_message = Some(classify_stderr_error(&raw_err));
+                    }
+                }
+                Task::none()
+            }
+            Message::PlaylistThumbnailLoaded(job_id, idx, bytes) => {
+                if job_id == self.fetch_job_id {
+                    let arc: Arc<[u8]> = Arc::from(bytes.as_slice());
+                    let handle = image::Handle::from_bytes(bytes);
+                    self.playlist_thumbnails.insert(idx, (handle, arc));
+                }
+                Task::none()
+            }
+            Message::TogglePlaylistItem(idx) => {
+                if let Some(pl) = &mut self.playlist
+                    && let Some(entry) = pl.entries.get_mut(idx)
+                {
+                    entry.selected = !entry.selected;
+                }
+                Task::none()
+            }
+            Message::SelectAllPlaylist(selected) => {
+                if let Some(pl) = &mut self.playlist {
+                    for entry in &mut pl.entries {
+                        entry.selected = selected;
+                    }
+                }
+                Task::none()
+            }
+            Message::DownloadPlaylistPressed => {
+                if self.is_updating_yt_dlp {
+                    return Task::none();
+                }
+                if self.deps.yt_dlp.is_none() {
+                    self.error_message =
+                        Some("yt-dlp binary not found. Click 'Install yt-dlp' first.".to_string());
+                    return Task::none();
+                }
+                if matches!(self.mode, DownloadMode::AudioOnly) && self.deps.ffmpeg.is_none() {
+                    self.error_message = Some(
+                        "Audio conversion requires ffmpeg. Click 'Install ffmpeg' first."
+                            .to_string(),
+                    );
+                    return Task::none();
+                }
+
+                let Some(pl) = self.playlist.clone() else {
+                    return Task::none();
+                };
+
+                let selected_entries: Vec<_> = pl
+                    .entries
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, e)| e.selected)
+                    .collect();
+                if selected_entries.is_empty() {
+                    self.error_message =
+                        Some("Select at least one video from the playlist.".to_string());
+                    return Task::none();
+                }
+
+                let rate_limit = match validate_rate_limit(&self.settings.rate_limit) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        self.error_message = Some(err);
+                        return Task::none();
+                    }
+                };
+
+                let format_label = match self.mode {
+                    DownloadMode::VideoAudio => {
+                        format!(
+                            "{} • {}",
+                            self.resolution.short_label(),
+                            self.video_container
+                        )
+                    }
+                    DownloadMode::AudioOnly => format!("{}", self.audio_format),
+                };
+                let is_audio = matches!(self.mode, DownloadMode::AudioOnly);
+                let options = DownloadOptions {
+                    mode: self.mode,
+                    video_container: self.video_container,
+                    audio_format: self.audio_format,
+                    resolution: self.resolution,
+                    output_dir: self.output_dir.clone(),
+                    rate_limit,
+                };
+
+                // Insert in order so rev()-iterated start_pending_downloads starts entry #1 first
+                for (idx, entry) in selected_entries {
+                    let Ok(validated_url) = validate_url(&entry.url) else {
+                        continue;
+                    };
+                    let (thumb_handle, thumb_bytes) = if is_audio {
+                        (None, None)
+                    } else {
+                        match self.playlist_thumbnails.get(&idx) {
+                            Some((h, b)) => (Some(h.clone()), Some(b.clone())),
+                            None => (None, None),
+                        }
+                    };
+                    let id = self.next_item_id;
+                    self.next_item_id += 1;
+                    self.queue.insert(
+                        0,
+                        QueueItem {
+                            id,
+                            title: entry.title,
+                            channel: entry.channel,
+                            url: validated_url,
+                            format_label: format_label.clone(),
+                            estimated_bytes: None,
+                            thumbnail: thumb_handle,
+                            thumbnail_bytes: thumb_bytes,
+                            is_audio,
+                            options: options.clone(),
+                            status: QueueStatus::Queued,
+                            handle: None,
+                        },
+                    );
+                }
+
+                self.error_message = None;
+                self.start_pending_downloads()
             }
             Message::ThumbnailLoaded(job_id, bytes) => {
                 if job_id == self.fetch_job_id {
@@ -823,6 +1115,10 @@ impl App {
                         let mut dialog = rfd::AsyncFileDialog::new();
                         if start_dir.is_dir() {
                             dialog = dialog.set_directory(&start_dir);
+                        } else if let Some(parent) = start_dir.parent()
+                            && parent.is_dir()
+                        {
+                            dialog = dialog.set_directory(parent);
                         }
                         dialog.pick_folder().await.map(|h| h.path().to_path_buf())
                     },
@@ -929,6 +1225,7 @@ impl App {
             }
             Message::QueueDownloadEvent(item_id, event) => {
                 let mut completed_entry = None;
+                let mut failed_this_event = false;
                 let mut slot_freed = false;
 
                 if let Some(item) = self.queue.iter_mut().find(|q| q.id == item_id) {
@@ -980,11 +1277,14 @@ impl App {
                             item.status = QueueStatus::Failed(err);
                             item.handle = None;
                             slot_freed = true;
+                            failed_this_event = true;
                         }
                     }
                 }
 
                 if let Some((entry, handle, bytes)) = completed_entry {
+                    self.batch_completed_count += 1;
+                    self.last_completed_title = Some(entry.title.clone());
                     if let Some(h) = handle {
                         self.history_thumbnails.insert(entry.id, h);
                     }
@@ -995,13 +1295,59 @@ impl App {
                     }
                     self.history.insert(0, entry);
                     self.persist_history();
+                } else if failed_this_event {
+                    self.batch_failed_count += 1;
                 }
 
-                if slot_freed {
+                let next_task = if slot_freed {
                     self.start_pending_downloads()
                 } else {
                     Task::none()
+                };
+
+                if slot_freed
+                    && self.active_download_count() == 0
+                    && !self
+                        .queue
+                        .iter()
+                        .any(|q| matches!(q.status, QueueStatus::Queued))
+                {
+                    if self.batch_completed_count > 0
+                        && self.settings.desktop_notifications
+                        && self.persist_to_disk
+                    {
+                        let (title, body) =
+                            if self.batch_completed_count == 1 && self.batch_failed_count == 0 {
+                                (
+                                    "Download Complete".to_string(),
+                                    self.last_completed_title
+                                        .clone()
+                                        .unwrap_or_else(|| "File saved successfully.".to_string()),
+                                )
+                            } else if self.batch_failed_count == 0 {
+                                (
+                                    "Queue Complete".to_string(),
+                                    format!("{} downloads completed.", self.batch_completed_count),
+                                )
+                            } else {
+                                (
+                                    "Queue Finished".to_string(),
+                                    format!(
+                                        "{} completed, {} failed.",
+                                        self.batch_completed_count, self.batch_failed_count
+                                    ),
+                                )
+                            };
+                        tokio::task::spawn_blocking(move || {
+                            send_desktop_notification(&title, &body)
+                        });
+                    }
+                    self.batch_completed_count = 0;
+                    self.batch_failed_count = 0;
+                    self.last_completed_title = None;
                 }
+
+                next_task
             }
             Message::PauseQueueItem(item_id) => {
                 let mut freed = false;
@@ -1136,6 +1482,11 @@ impl App {
                 self.persist_settings();
                 Task::none()
             }
+            Message::DesktopNotificationsToggled(enabled) => {
+                self.settings.desktop_notifications = enabled;
+                self.persist_settings();
+                Task::none()
+            }
             Message::PickDefaultFolderPressed => {
                 let start_dir = self.settings.default_output_dir.clone();
                 Task::perform(
@@ -1143,6 +1494,10 @@ impl App {
                         let mut dialog = rfd::AsyncFileDialog::new();
                         if start_dir.is_dir() {
                             dialog = dialog.set_directory(&start_dir);
+                        } else if let Some(parent) = start_dir.parent()
+                            && parent.is_dir()
+                        {
+                            dialog = dialog.set_directory(parent);
                         }
                         dialog.pick_folder().await.map(|h| h.path().to_path_buf())
                     },
@@ -1152,6 +1507,7 @@ impl App {
             Message::DefaultFolderPicked(picked) => {
                 if let Some(dir) = picked {
                     self.settings.default_output_dir = dir.clone();
+                    self.settings.output_dir_customized = true;
                     self.output_dir = dir;
                     self.persist_settings();
                 }
@@ -1178,6 +1534,83 @@ impl App {
         }
     }
 
+    fn should_show_update_toast(&self) -> bool {
+        !self.update_toast_dismissed
+            && (self.is_updating_app
+                || self.app_updated_version.is_some()
+                || self.has_app_update()
+                || self.app_update_error.is_some())
+    }
+
+    fn view_update_toast(&self, p: Palette) -> Element<'_, Message> {
+        let mut content = row![].spacing(12).align_y(Alignment::Center);
+
+        if let Some(ver) = &self.app_updated_version {
+            content = content
+                .push(
+                    text(format!("Version v{ver} is ready!"))
+                        .size(14)
+                        .color(p.text_primary),
+                )
+                .push(
+                    button(text("Restart").size(14).font(BOLD_FONT))
+                        .padding([6, 16])
+                        .style(theme::pill_cta_button(p))
+                        .on_press(Message::RestartAppPressed),
+                );
+        } else if self.is_updating_app {
+            let latest = self.latest_app_version.as_deref().unwrap_or("latest");
+            content = content.push(
+                text(format!("Updating to v{latest}..."))
+                    .size(14)
+                    .color(p.text_primary),
+            );
+        } else if self.app_update_error.is_some() {
+            content = content
+                .push(text("App update failed.").size(14).color(p.danger))
+                .push(
+                    button(text("Open download page").size(14).font(BOLD_FONT))
+                        .padding([6, 16])
+                        .style(theme::pill_cta_button(p))
+                        .on_press(Message::OpenUrlPressed(RELEASES_PAGE_URL.to_string())),
+                );
+        } else {
+            let latest = self.latest_app_version.as_deref().unwrap_or("latest");
+            let btn_label = match self.app_update_target {
+                UpdateTarget::SelfReplace(_) => "Update",
+                UpdateTarget::ManualReleasePage => "Open download page",
+            };
+            let action = button(text(btn_label).size(14).font(BOLD_FONT))
+                .padding([6, 16])
+                .style(theme::pill_cta_button(p));
+            let action_el: Element<'_, Message> = if self.active_download_count() > 0 {
+                action.into()
+            } else {
+                action.on_press(Message::UpdateAppPressed).into()
+            };
+
+            content = content
+                .push(
+                    text(format!("Version v{latest} is available!"))
+                        .size(14)
+                        .color(p.text_primary),
+                )
+                .push(action_el);
+        }
+
+        content = content.push(
+            button(icons::close(16.0, p.text_muted))
+                .padding(5)
+                .style(theme::ghost_button(p))
+                .on_press(Message::DismissUpdateToast),
+        );
+
+        container(content)
+            .padding([10, 14])
+            .style(move |_| theme::floating_toast(p))
+            .into()
+    }
+
     fn view(&self) -> Element<'_, Message> {
         let p = theme::palette(self.settings.theme);
 
@@ -1192,10 +1625,29 @@ impl App {
                 ActiveTab::Settings => self.view_settings_page(p, m),
             };
 
-            column![top_nav, page_body]
+            let base: Element<'_, Message> = column![top_nav, page_body]
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .into()
+                .into();
+
+            if self.should_show_update_toast() {
+                let toast_layer = container(self.view_update_toast(p))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center_x(Length::Fill)
+                    .align_bottom(Length::Fill)
+                    .padding(Padding {
+                        bottom: 24.0,
+                        ..Padding::ZERO
+                    });
+
+                stack![base, toast_layer]
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into()
+            } else {
+                base
+            }
         }))
         .width(Length::Fill)
         .height(Length::Fill)
@@ -1209,10 +1661,7 @@ impl App {
         } else {
             row![
                 icons::brand_logo(30.0),
-                text("YouTube Downloader")
-                    .size(16)
-                    .font(BOLD_FONT)
-                    .color(p.text_primary),
+                text("AVGet").size(16).font(BOLD_FONT).color(p.text_primary),
             ]
             .spacing(10)
             .align_y(Alignment::Center)
@@ -1468,7 +1917,7 @@ impl App {
         let input_box = container(
             row![
                 icons::link(17.0, p.text_muted),
-                text_input("Paste a YouTube video or playlist URL...", &self.url_input)
+                text_input("Paste a video or playlist URL...", &self.url_input)
                     .on_input(Message::UrlChanged)
                     .on_submit(Message::FetchPressed)
                     .padding([8, 4])
@@ -1528,33 +1977,32 @@ impl App {
                     icons::info(16.0, p.warning),
                     text("Playlist URL detected — downloading active video only (--no-playlist)")
                         .size(14)
-                        .color(p.warning),
+                        .color(p.warning)
+                        .width(Length::Fill),
+                    button(
+                        row![
+                            icons::playlist(15.0, p.text_primary),
+                            text("Load Playlist").size(13).font(BOLD_FONT),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                    )
+                    .padding([5, 11])
+                    .style(theme::subtle_button(p))
+                    .on_press(Message::LoadPlaylistPressed),
                 ]
-                .spacing(7)
-                .align_y(Alignment::Center),
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .width(Length::Fill),
             );
         }
 
         col = col.push(self.view_banners(p));
 
         if self.is_fetching {
-            col = col.push(
-                container(
-                    column![
-                        text("Fetching video info...")
-                            .size(17)
-                            .font(BOLD_FONT)
-                            .color(p.text_primary),
-                        text("Reading metadata and available formats from yt-dlp.")
-                            .size(15)
-                            .color(p.text_muted),
-                    ]
-                    .spacing(6),
-                )
-                .padding(24)
-                .width(Length::Fill)
-                .style(move |_| theme::card(p, 10.0)),
-            );
+            col = col.push(self.view_fetching_skeleton(p, m));
+        } else if let Some(pl) = &self.playlist {
+            col = col.push(self.view_playlist_picker(p, m, pl));
         } else if let Some(meta) = &self.metadata {
             col = col.push(self.view_download_hero(p, m, meta));
         } else {
@@ -1566,7 +2014,7 @@ impl App {
                             .size(17)
                             .font(BOLD_FONT)
                             .color(p.text_primary),
-                        text("Paste a YouTube link above and click Fetch to choose format, resolution, and output folder.")
+                        text("Paste a video or playlist link above and click Fetch to choose format, resolution, and output folder.")
                             .size(15)
                             .color(p.text_muted),
                     ]
@@ -1589,6 +2037,124 @@ impl App {
             .into()
     }
 
+    fn view_fetching_skeleton(&self, p: Palette, m: LayoutMetrics) -> Element<'_, Message> {
+        let pulse = 0.55 + 0.30 * ((self.spinner_tick as f32) * 0.14).sin().abs();
+        let is_dark = self.settings.theme == AppTheme::Dark;
+
+        let spinner = icons::spinner(44.0, self.spinner_tick, is_dark);
+
+        let label = if self.is_fetching_playlist {
+            "Loading playlist..."
+        } else {
+            "Fetching..."
+        };
+
+        let left_box = container(
+            column![
+                spinner,
+                text(label).size(14).font(MONO_FONT).color(p.text_muted),
+            ]
+            .spacing(12)
+            .align_x(Alignment::Center),
+        )
+        .center_x(Length::Fixed(m.thumb_width))
+        .center_y(Length::Fixed(m.thumb_height))
+        .style(move |_| theme::card(p, 10.0));
+
+        let title_skeleton = row![
+            container(Space::new().height(22))
+                .width(Length::FillPortion(4))
+                .style(move |_| theme::skeleton_block(p, pulse, 6.0)),
+            Space::new().width(Length::FillPortion(1)),
+        ]
+        .width(Length::Fill);
+
+        let sub_skeleton = row![
+            container(Space::new().height(16))
+                .width(Length::FillPortion(3))
+                .style(move |_| theme::skeleton_block(p, pulse * 0.75, 5.0)),
+            Space::new().width(Length::FillPortion(2)),
+        ]
+        .width(Length::Fill);
+
+        let left_col =
+            column![left_box, column![title_skeleton, sub_skeleton].spacing(7)].spacing(12);
+
+        let skel = move |h: f32, r: f32, a: f32| {
+            container(Space::new().height(h))
+                .width(Length::Fill)
+                .style(move |_| theme::skeleton_block(p, a, r))
+        };
+
+        let label_skel = move |w: f32| {
+            container(Space::new().width(w).height(16))
+                .style(move |_| theme::skeleton_block(p, pulse * 0.7, 4.0))
+        };
+
+        let right_card = container(
+            column![
+                column![label_skel(82.0), skel(43.0, 8.0, pulse)].spacing(7),
+                column![
+                    label_skel(54.0),
+                    row![
+                        skel(36.0, 7.0, pulse).width(Length::FillPortion(1)),
+                        skel(36.0, 7.0, pulse).width(Length::FillPortion(1)),
+                    ]
+                    .spacing(8),
+                ]
+                .spacing(7),
+                column![
+                    row![
+                        label_skel(76.0),
+                        Space::new().width(Length::Fill),
+                        label_skel(64.0),
+                    ]
+                    .align_y(Alignment::Center),
+                    row![
+                        skel(36.0, 7.0, pulse * 0.9).width(Length::FillPortion(1)),
+                        skel(36.0, 7.0, pulse * 0.9).width(Length::FillPortion(1)),
+                        skel(36.0, 7.0, pulse * 0.9).width(Length::FillPortion(1)),
+                        skel(36.0, 7.0, pulse * 0.9).width(Length::FillPortion(1)),
+                    ]
+                    .spacing(6),
+                ]
+                .spacing(7),
+                column![
+                    row![
+                        label_skel(56.0),
+                        Space::new().width(Length::Fill),
+                        label_skel(54.0),
+                    ]
+                    .align_y(Alignment::Center),
+                    skel(38.0, 7.0, pulse * 0.85),
+                ]
+                .spacing(6),
+                skel(44.0, 8.0, (pulse + 0.15).min(1.0)),
+            ]
+            .spacing(14)
+            .width(Length::Fill),
+        )
+        .padding(18)
+        .width(Length::Fill)
+        .style(move |_| theme::card(p, 10.0));
+
+        if m.split_download_hero {
+            row![
+                left_col.width(Length::Fixed(m.thumb_width)),
+                right_card.width(Length::Fill),
+            ]
+            .spacing(22)
+            .align_y(Alignment::Start)
+            .width(Length::Fill)
+            .into()
+        } else {
+            column![left_col, right_card]
+                .spacing(18)
+                .width(Length::Fill)
+                .into()
+        }
+    }
+
     fn view_download_hero<'a>(
         &'a self,
         p: Palette,
@@ -1596,15 +2162,6 @@ impl App {
         meta: &'a VideoMetadata,
     ) -> Element<'a, Message> {
         // Left: 16:9 Thumbnail + duration overlay + title + metadata line
-        let duration_badge = container(
-            text(format_duration(meta.duration_secs))
-                .size(13)
-                .font(MONO_BOLD_FONT)
-                .color(Color::WHITE),
-        )
-        .padding([3, 7])
-        .style(|_| theme::duration_overlay());
-
         let preview_base: Element<'a, Message> = if let Some(handle) = &self.thumbnail {
             container(
                 image(handle.clone())
@@ -1625,17 +2182,31 @@ impl App {
                 .into()
         };
 
-        let thumb_with_badge = container(stack![
-            preview_base,
-            container(duration_badge)
-                .width(Length::Fixed(m.thumb_width))
-                .height(Length::Fixed(m.thumb_height))
-                .align_right(Length::Fixed(m.thumb_width))
-                .align_bottom(Length::Fixed(m.thumb_height))
-                .padding(10),
-        ])
-        .width(Length::Fixed(m.thumb_width))
-        .height(Length::Fixed(m.thumb_height));
+        let thumb_with_badge: Element<'a, Message> = if meta.duration_secs.is_some() {
+            let duration_badge = container(
+                text(format_duration(meta.duration_secs))
+                    .size(13)
+                    .font(MONO_BOLD_FONT)
+                    .color(Color::WHITE),
+            )
+            .padding([3, 7])
+            .style(|_| theme::duration_overlay());
+
+            container(stack![
+                preview_base,
+                container(duration_badge)
+                    .width(Length::Fixed(m.thumb_width))
+                    .height(Length::Fixed(m.thumb_height))
+                    .align_right(Length::Fixed(m.thumb_width))
+                    .align_bottom(Length::Fixed(m.thumb_height))
+                    .padding(10),
+            ])
+            .width(Length::Fixed(m.thumb_width))
+            .height(Length::Fixed(m.thumb_height))
+            .into()
+        } else {
+            preview_base
+        };
 
         let mut subtitle_parts = vec![meta.channel.clone()];
         if let Some(max_res) = meta.available_resolutions.first() {
@@ -1746,24 +2317,19 @@ impl App {
                 let mut fmt_row = row![].spacing(8).width(Length::Fill);
                 for &fmt in VideoContainer::ALL {
                     let selected = self.video_container == fmt;
-                    let content: Element<'a, Message> = if selected {
-                        row![
-                            container(Space::new().width(6).height(6))
-                                .style(move |_| theme::dot(p.accent_dot)),
-                            text(fmt.to_string()).size(14).font(MONO_BOLD_FONT),
-                        ]
-                        .spacing(6)
-                        .align_y(Alignment::Center)
-                        .into()
-                    } else {
-                        text(fmt.to_string()).size(14).font(MONO_FONT).into()
-                    };
                     fmt_row = fmt_row.push(
-                        button(container(content).center_x(Length::Fill))
-                            .padding([8, 10])
-                            .width(Length::FillPortion(1))
-                            .style(theme::option_pill(p, selected))
-                            .on_press(Message::VideoContainerSelected(fmt)),
+                        button(
+                            container(text(fmt.to_string()).size(14).font(if selected {
+                                BOLD_FONT
+                            } else {
+                                Font::DEFAULT
+                            }))
+                            .center_x(Length::Fill),
+                        )
+                        .padding([8, 10])
+                        .width(Length::FillPortion(1))
+                        .style(theme::option_pill(p, selected))
+                        .on_press(Message::VideoContainerSelected(fmt)),
                     );
                 }
 
@@ -1790,9 +2356,9 @@ impl App {
                     res_row = res_row.push(
                         button(
                             container(text(res.short_label()).size(14).font(if selected {
-                                MONO_BOLD_FONT
+                                BOLD_FONT
                             } else {
-                                MONO_FONT
+                                Font::DEFAULT
                             }))
                             .center_x(Length::Fill),
                         )
@@ -1823,24 +2389,19 @@ impl App {
                 let mut fmt_row = row![].spacing(8).width(Length::Fill);
                 for &fmt in AudioFormat::ALL {
                     let selected = self.audio_format == fmt;
-                    let content: Element<'a, Message> = if selected {
-                        row![
-                            container(Space::new().width(6).height(6))
-                                .style(move |_| theme::dot(p.accent_dot)),
-                            text(fmt.to_string()).size(14).font(MONO_BOLD_FONT),
-                        ]
-                        .spacing(6)
-                        .align_y(Alignment::Center)
-                        .into()
-                    } else {
-                        text(fmt.to_string()).size(14).font(MONO_FONT).into()
-                    };
                     fmt_row = fmt_row.push(
-                        button(container(content).center_x(Length::Fill))
-                            .padding([8, 8])
-                            .width(Length::FillPortion(1))
-                            .style(theme::option_pill(p, selected))
-                            .on_press(Message::AudioFormatSelected(fmt)),
+                        button(
+                            container(text(fmt.to_string()).size(14).font(if selected {
+                                BOLD_FONT
+                            } else {
+                                Font::DEFAULT
+                            }))
+                            .center_x(Length::Fill),
+                        )
+                        .padding([8, 8])
+                        .width(Length::FillPortion(1))
+                        .style(theme::option_pill(p, selected))
+                        .on_press(Message::AudioFormatSelected(fmt)),
                     );
                 }
 
@@ -1902,6 +2463,407 @@ impl App {
             cta_btn.into()
         } else {
             cta_btn.on_press(Message::DownloadNowPressed).into()
+        };
+        options_col = options_col.push(cta_el);
+
+        let right_card = container(options_col)
+            .padding(18)
+            .width(Length::Fill)
+            .style(move |_| theme::card(p, 10.0));
+
+        if m.split_download_hero {
+            row![
+                left_col.width(Length::Fixed(m.thumb_width)),
+                right_card.width(Length::Fill),
+            ]
+            .spacing(22)
+            .align_y(Alignment::Start)
+            .width(Length::Fill)
+            .into()
+        } else {
+            column![left_col, right_card]
+                .spacing(18)
+                .width(Length::Fill)
+                .into()
+        }
+    }
+
+    fn view_playlist_picker<'a>(
+        &'a self,
+        p: Palette,
+        m: LayoutMetrics,
+        pl: &'a PlaylistMetadata,
+    ) -> Element<'a, Message> {
+        let total = pl.entries.len();
+        let selected_count = pl.entries.iter().filter(|e| e.selected).count();
+        let all_selected = selected_count == total && total > 0;
+
+        let count_text = if pl.truncated {
+            format!("{selected_count} of {total} selected (first {MAX_PLAYLIST_ITEMS} shown)")
+        } else {
+            format!("{selected_count} of {total} selected")
+        };
+
+        let header = row![
+            column![
+                row![
+                    icons::playlist(18.0, p.accent_dot),
+                    text(&pl.title)
+                        .size(18)
+                        .font(BOLD_FONT)
+                        .color(p.text_primary),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                text(format!("{} • {count_text}", pl.channel))
+                    .size(13)
+                    .font(MONO_FONT)
+                    .color(p.text_muted),
+            ]
+            .spacing(4)
+            .width(Length::Fill),
+            button(
+                text(if all_selected {
+                    "Deselect All"
+                } else {
+                    "Select All"
+                })
+                .size(13),
+            )
+            .padding([6, 12])
+            .style(theme::subtle_button(p))
+            .on_press(Message::SelectAllPlaylist(!all_selected)),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+
+        let mut list = column![].width(Length::Fill);
+        for (idx, entry) in pl.entries.iter().enumerate() {
+            let checkbox: Element<'a, Message> = if entry.selected {
+                container(icons::check(12.0, Color::WHITE))
+                    .center_x(Length::Fixed(18.0))
+                    .center_y(Length::Fixed(18.0))
+                    .style(move |_| theme::checkbox_box(p, true))
+                    .into()
+            } else {
+                container(Space::new().width(18).height(18))
+                    .style(move |_| theme::checkbox_box(p, false))
+                    .into()
+            };
+
+            const THUMB_W: f32 = 88.0;
+            const THUMB_H: f32 = 50.0;
+
+            let thumb_base: Element<'a, Message> =
+                if let Some((handle, _)) = self.playlist_thumbnails.get(&idx) {
+                    container(
+                        image(handle.clone())
+                            .width(Length::Fixed(THUMB_W))
+                            .height(Length::Fixed(THUMB_H))
+                            .content_fit(ContentFit::Cover),
+                    )
+                    .clip(true)
+                    .width(Length::Fixed(THUMB_W))
+                    .height(Length::Fixed(THUMB_H))
+                    .style(move |_| theme::surface_elevated(p, 6.0))
+                    .into()
+                } else {
+                    container(icons::video(18.0, p.text_muted))
+                        .center_x(Length::Fixed(THUMB_W))
+                        .center_y(Length::Fixed(THUMB_H))
+                        .style(move |_| theme::surface_elevated(p, 6.0))
+                        .into()
+                };
+
+            let thumb_el: Element<'a, Message> = if entry.duration_secs.is_some() {
+                let dur_badge = container(
+                    text(format_duration(entry.duration_secs))
+                        .size(11)
+                        .font(MONO_BOLD_FONT)
+                        .color(Color::WHITE),
+                )
+                .padding([2, 5])
+                .style(|_| theme::duration_overlay());
+
+                container(stack![
+                    thumb_base,
+                    container(dur_badge)
+                        .width(Length::Fixed(THUMB_W))
+                        .height(Length::Fixed(THUMB_H))
+                        .align_right(Length::Fixed(THUMB_W))
+                        .align_bottom(Length::Fixed(THUMB_H))
+                        .padding(4),
+                ])
+                .width(Length::Fixed(THUMB_W))
+                .height(Length::Fixed(THUMB_H))
+                .into()
+            } else {
+                thumb_base
+            };
+
+            let item_row = button(
+                row![
+                    checkbox,
+                    text(format!("{:02}", idx + 1))
+                        .size(13)
+                        .font(MONO_FONT)
+                        .color(p.text_muted),
+                    thumb_el,
+                    column![
+                        text(&entry.title)
+                            .size(14)
+                            .font(BOLD_FONT)
+                            .color(if entry.selected {
+                                p.text_primary
+                            } else {
+                                p.text_muted
+                            }),
+                        text(&entry.channel).size(13).color(p.text_muted),
+                    ]
+                    .spacing(3)
+                    .width(Length::Fill),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            )
+            .padding([10, 12])
+            .width(Length::Fill)
+            .style(theme::ghost_button(p))
+            .on_press(Message::TogglePlaylistItem(idx));
+
+            list = list.push(item_row);
+            if idx + 1 < total {
+                list = list.push(
+                    container(Space::new().height(1))
+                        .width(Length::Fill)
+                        .style(move |_| theme::divider(p)),
+                );
+            }
+        }
+
+        let list_card = container(
+            scrollable(list)
+                .width(Length::Fill)
+                .height(Length::Fixed(370.0)),
+        )
+        .width(Length::Fill)
+        .style(move |_| theme::card(p, 10.0));
+
+        let left_col = column![header, list_card].spacing(12);
+
+        // Right: Options Card for Playlist batch download
+        let video_active = self.mode == DownloadMode::VideoAudio;
+        let audio_active = self.mode == DownloadMode::AudioOnly;
+
+        let media_type_switch = container(
+            row![
+                button(
+                    container(
+                        row![
+                            icons::video(
+                                16.0,
+                                if video_active {
+                                    p.text_primary
+                                } else {
+                                    p.text_muted
+                                }
+                            ),
+                            text("Video").size(15).font(if video_active {
+                                BOLD_FONT
+                            } else {
+                                Font::DEFAULT
+                            }),
+                        ]
+                        .spacing(7)
+                        .align_y(Alignment::Center)
+                    )
+                    .center_x(Length::Fill)
+                )
+                .padding([7, 10])
+                .width(Length::FillPortion(1))
+                .style(theme::segment_button(p, video_active))
+                .on_press(Message::ModeSelected(DownloadMode::VideoAudio)),
+                button(
+                    container(
+                        row![
+                            icons::waveform(
+                                16.0,
+                                16.0,
+                                if audio_active {
+                                    p.text_primary
+                                } else {
+                                    p.text_muted
+                                }
+                            ),
+                            text("Audio").size(15).font(if audio_active {
+                                BOLD_FONT
+                            } else {
+                                Font::DEFAULT
+                            }),
+                        ]
+                        .spacing(7)
+                        .align_y(Alignment::Center)
+                    )
+                    .center_x(Length::Fill)
+                )
+                .padding([7, 10])
+                .width(Length::FillPortion(1))
+                .style(theme::segment_button(p, audio_active))
+                .on_press(Message::ModeSelected(DownloadMode::AudioOnly)),
+            ]
+            .spacing(4),
+        )
+        .padding(4)
+        .width(Length::Fill)
+        .style(move |_| theme::segment_group(p, 8.0));
+
+        let mut options_col = column![
+            column![
+                text("Media Type").size(14).color(p.text_muted),
+                media_type_switch,
+            ]
+            .spacing(7),
+        ]
+        .spacing(14)
+        .width(Length::Fill);
+
+        const PLAYLIST_RESOLUTIONS: [Resolution; 5] = [
+            Resolution::P2160,
+            Resolution::P1080,
+            Resolution::P720,
+            Resolution::P480,
+            Resolution::P360,
+        ];
+
+        match self.mode {
+            DownloadMode::VideoAudio => {
+                let mut fmt_row = row![].spacing(8).width(Length::Fill);
+                for &fmt in VideoContainer::ALL {
+                    let selected = self.video_container == fmt;
+                    fmt_row = fmt_row.push(
+                        button(
+                            container(text(fmt.to_string()).size(14).font(if selected {
+                                BOLD_FONT
+                            } else {
+                                Font::DEFAULT
+                            }))
+                            .center_x(Length::Fill),
+                        )
+                        .padding([8, 10])
+                        .width(Length::FillPortion(1))
+                        .style(theme::option_pill(p, selected))
+                        .on_press(Message::VideoContainerSelected(fmt)),
+                    );
+                }
+
+                options_col = options_col
+                    .push(column![text("Format").size(14).color(p.text_muted), fmt_row].spacing(7));
+
+                let mut res_row = row![].spacing(6).width(Length::Fill);
+                for res in PLAYLIST_RESOLUTIONS {
+                    let selected = self.resolution == res;
+                    res_row = res_row.push(
+                        button(
+                            container(text(res.short_label()).size(14).font(if selected {
+                                BOLD_FONT
+                            } else {
+                                Font::DEFAULT
+                            }))
+                            .center_x(Length::Fill),
+                        )
+                        .padding([8, 6])
+                        .width(Length::FillPortion(1))
+                        .style(theme::option_pill(p, selected))
+                        .on_press(Message::ResolutionSelected(res)),
+                    );
+                }
+
+                options_col = options_col.push(
+                    column![text("Max Resolution").size(14).color(p.text_muted), res_row]
+                        .spacing(7),
+                );
+            }
+            DownloadMode::AudioOnly => {
+                let mut fmt_row = row![].spacing(8).width(Length::Fill);
+                for &fmt in AudioFormat::ALL {
+                    let selected = self.audio_format == fmt;
+                    fmt_row = fmt_row.push(
+                        button(
+                            container(text(fmt.to_string()).size(14).font(if selected {
+                                BOLD_FONT
+                            } else {
+                                Font::DEFAULT
+                            }))
+                            .center_x(Length::Fill),
+                        )
+                        .padding([8, 8])
+                        .width(Length::FillPortion(1))
+                        .style(theme::option_pill(p, selected))
+                        .on_press(Message::AudioFormatSelected(fmt)),
+                    );
+                }
+                options_col = options_col
+                    .push(column![text("Format").size(14).color(p.text_muted), fmt_row].spacing(7));
+            }
+        }
+
+        let save_header = row![
+            text("Save to").size(14).color(p.text_muted),
+            Space::new().width(Length::Fill),
+            button(text("Change").size(14).color(p.text_primary))
+                .padding([2, 6])
+                .style(theme::ghost_button(p))
+                .on_press(Message::PickOutputFolderPressed),
+        ]
+        .align_y(Alignment::Center);
+
+        let save_box = container(
+            row![
+                icons::folder(16.0, p.text_muted),
+                text(self.output_dir.to_string_lossy().into_owned())
+                    .size(14)
+                    .font(MONO_FONT)
+                    .color(p.text_primary)
+                    .width(Length::Fill),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .padding([9, 10])
+        .width(Length::Fill)
+        .style(move |_| theme::input_well(p, 7.0));
+
+        options_col = options_col.push(column![save_header, save_box].spacing(6));
+
+        let fmt_name = match self.mode {
+            DownloadMode::VideoAudio => self.video_container.to_string(),
+            DownloadMode::AudioOnly => self.audio_format.to_string(),
+        };
+        let cta_label = if selected_count == 1 {
+            format!("Download 1 {fmt_name}")
+        } else {
+            format!("Download {selected_count} {fmt_name}s")
+        };
+
+        let cta_btn = button(
+            container(
+                row![
+                    icons::download(17.0, Color::WHITE),
+                    text(cta_label).size(15).font(BOLD_FONT).color(Color::WHITE),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .center_x(Length::Fill),
+        )
+        .padding([11, 14])
+        .width(Length::Fill)
+        .style(theme::cta_button(p));
+
+        let cta_el: Element<'a, Message> = if self.is_updating_yt_dlp || selected_count == 0 {
+            cta_btn.into()
+        } else {
+            cta_btn.on_press(Message::DownloadPlaylistPressed).into()
         };
         options_col = options_col.push(cta_el);
 
@@ -2742,23 +3704,15 @@ impl App {
         let mut theme_segments = row![].spacing(4);
         for &t in AppTheme::ALL {
             let selected = self.settings.theme == t;
-            let content: Element<'_, Message> = if selected {
-                row![
-                    container(Space::new().width(6).height(6))
-                        .style(move |_| theme::dot(p.accent_dot)),
-                    text(t.to_string()).size(14).font(BOLD_FONT),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into()
-            } else {
-                text(t.to_string()).size(14).into()
-            };
             theme_segments = theme_segments.push(
-                button(content)
-                    .padding([6, 14])
-                    .style(theme::segment_button(p, selected))
-                    .on_press(Message::ThemeSelected(t)),
+                button(text(t.to_string()).size(14).font(if selected {
+                    BOLD_FONT
+                } else {
+                    Font::DEFAULT
+                }))
+                .padding([6, 14])
+                .style(theme::segment_button(p, selected))
+                .on_press(Message::ThemeSelected(t)),
             );
         }
         let theme_pill = container(theme_segments)
@@ -2795,6 +3749,68 @@ impl App {
                 .spacing(3)
                 .width(Length::Fill),
                 theme_pill,
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
+        };
+
+        // GENERAL -> Desktop Notifications
+        let notif_on = self.settings.desktop_notifications;
+        let notif_pill = container(
+            row![
+                button(
+                    text("On")
+                        .size(14)
+                        .font(if notif_on { BOLD_FONT } else { Font::DEFAULT })
+                )
+                .padding([6, 14])
+                .style(theme::segment_button(p, notif_on))
+                .on_press(Message::DesktopNotificationsToggled(true)),
+                button(text("Off").size(14).font(if !notif_on {
+                    BOLD_FONT
+                } else {
+                    Font::DEFAULT
+                }))
+                .padding([6, 14])
+                .style(theme::segment_button(p, !notif_on))
+                .on_press(Message::DesktopNotificationsToggled(false)),
+            ]
+            .spacing(4),
+        )
+        .padding(3)
+        .style(move |_| theme::segment_group(p, 8.0));
+
+        let notifications_row: Element<'_, Message> = if m.compact_settings {
+            column![
+                column![
+                    text("Desktop Notifications")
+                        .size(16)
+                        .font(BOLD_FONT)
+                        .color(p.text_primary),
+                    text("Show a system notification when downloads finish")
+                        .size(14)
+                        .color(p.text_muted),
+                ]
+                .spacing(3),
+                notif_pill,
+            ]
+            .spacing(10)
+            .into()
+        } else {
+            row![
+                column![
+                    text("Desktop Notifications")
+                        .size(16)
+                        .font(BOLD_FONT)
+                        .color(p.text_primary),
+                    text("Show a system notification when downloads finish")
+                        .size(14)
+                        .color(p.text_muted),
+                ]
+                .spacing(3)
+                .width(Length::Fill),
+                notif_pill,
             ]
             .spacing(12)
             .align_y(Alignment::Center)
@@ -2844,9 +3860,9 @@ impl App {
             let selected = self.settings.max_concurrent_downloads == n;
             parallel_segments = parallel_segments.push(
                 button(text(n.to_string()).size(14).font(if selected {
-                    MONO_BOLD_FONT
+                    BOLD_FONT
                 } else {
-                    MONO_FONT
+                    Font::DEFAULT
                 }))
                 .padding([6, 12])
                 .style(theme::segment_button(p, selected))
@@ -3184,6 +4200,8 @@ impl App {
             self.settings_section_header(p, "GENERAL"),
             appearance_row,
             hr(),
+            notifications_row,
+            hr(),
             Space::new().height(8),
             self.settings_section_header(p, "DOWNLOADS"),
             folder_block,
@@ -3483,15 +4501,21 @@ mod tests {
     fn app_update_state_tracks_newer_version_and_completion() {
         let mut app = App::test_ready();
         assert!(!app.has_app_update());
+        assert!(!app.should_show_update_toast());
 
         let _ = app.update(Message::LatestAppVersionLoaded(Some("9.9.9".to_string())));
         assert!(app.has_app_update());
+        assert!(app.should_show_update_toast());
+
+        let _ = app.update(Message::DismissUpdateToast);
+        assert!(!app.should_show_update_toast());
 
         app.is_updating_app = true;
         let _ = app.update(Message::AppUpdated(Ok("9.9.9".to_string())));
         assert!(!app.is_updating_app);
         assert_eq!(app.app_updated_version.as_deref(), Some("9.9.9"));
         assert!(!app.has_app_update());
+        assert!(app.should_show_update_toast());
     }
 
     #[test]
@@ -3510,5 +4534,80 @@ mod tests {
                 .unwrap_or("")
                 .contains("ffmpeg")
         );
+    }
+
+    #[test]
+    fn playlist_picker_toggles_and_enqueues_selected_items_in_order() {
+        use crate::metadata::PlaylistEntry;
+
+        let mut app = App::test_ready();
+        app.settings.max_concurrent_downloads = 1;
+        app.playlist = Some(PlaylistMetadata {
+            title: "Rust Series".to_string(),
+            channel: "CodeCraft".to_string(),
+            entries: vec![
+                PlaylistEntry {
+                    title: "Part 1".to_string(),
+                    channel: "CodeCraft".to_string(),
+                    duration_secs: Some(120),
+                    thumbnail_url: None,
+                    url: "https://www.youtube.com/watch?v=part1".to_string(),
+                    selected: true,
+                },
+                PlaylistEntry {
+                    title: "Part 2".to_string(),
+                    channel: "CodeCraft".to_string(),
+                    duration_secs: Some(180),
+                    thumbnail_url: None,
+                    url: "https://www.youtube.com/watch?v=part2".to_string(),
+                    selected: true,
+                },
+                PlaylistEntry {
+                    title: "Part 3".to_string(),
+                    channel: "CodeCraft".to_string(),
+                    duration_secs: Some(240),
+                    thumbnail_url: None,
+                    url: "https://www.youtube.com/watch?v=part3".to_string(),
+                    selected: true,
+                },
+            ],
+            truncated: false,
+        });
+
+        let _ = app.update(Message::TogglePlaylistItem(1));
+        assert!(!app.playlist.as_ref().unwrap().entries[1].selected);
+
+        let _ = app.update(Message::DownloadPlaylistPressed);
+        assert_eq!(app.queue.len(), 2);
+        assert_eq!(app.active_download_count(), 1);
+        // Entry #1 ("Part 1") starts first while "Part 3" stays queued
+        assert!(
+            app.queue
+                .iter()
+                .find(|q| q.title == "Part 1")
+                .unwrap()
+                .status
+                .is_active()
+        );
+        assert!(matches!(
+            app.queue
+                .iter()
+                .find(|q| q.title == "Part 3")
+                .unwrap()
+                .status,
+            QueueStatus::Queued
+        ));
+
+        let _ = app.update(Message::SelectAllPlaylist(false));
+        assert!(
+            app.playlist
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .all(|e| !e.selected)
+        );
+        let _ = app.update(Message::DesktopNotificationsToggled(false));
+        assert!(!app.settings.desktop_notifications);
     }
 }

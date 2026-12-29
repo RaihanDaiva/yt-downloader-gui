@@ -1,6 +1,6 @@
 use crate::storage::AppTheme;
 use iced::widget::{button, container, progress_bar, text_input};
-use iced::{Background, Border, Color, Theme};
+use iced::{Background, Border, Color, Shadow, Theme, Vector};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
@@ -16,6 +16,7 @@ pub struct Palette {
     pub accent_hover: Color,
     pub accent_dot: Color,
     pub accent_tint: Color,
+    pub accent_border: Color,
     pub success: Color,
     pub warning: Color,
     pub danger: Color,
@@ -44,7 +45,8 @@ pub fn palette(theme: AppTheme) -> Palette {
             accent: rgb(0xC9, 0x2A, 0x35),
             accent_hover: rgb(0xDC, 0x35, 0x45),
             accent_dot: rgb(0xE5, 0x48, 0x52),
-            accent_tint: rgba(0xC9, 0x2A, 0x35, 0.14),
+            accent_tint: rgba(0xC9, 0x2A, 0x35, 0.17),
+            accent_border: rgba(0xE0, 0x45, 0x50, 0.58),
             success: rgb(0x2E, 0xCC, 0x8F),
             warning: rgb(0xE5, 0xA0, 0x33),
             danger: rgb(0xF0, 0x64, 0x64),
@@ -62,7 +64,8 @@ pub fn palette(theme: AppTheme) -> Palette {
             accent: rgb(0xC9, 0x2A, 0x35),
             accent_hover: rgb(0xB5, 0x23, 0x2D),
             accent_dot: rgb(0xD9, 0x32, 0x3E),
-            accent_tint: rgba(0xC9, 0x2A, 0x35, 0.10),
+            accent_tint: rgba(0xC9, 0x2A, 0x35, 0.11),
+            accent_border: rgba(0xC9, 0x2A, 0x35, 0.48),
             success: rgb(0x10, 0x9E, 0x6B),
             warning: rgb(0xC9, 0x7A, 0x0A),
             danger: rgb(0xDC, 0x26, 0x26),
@@ -241,10 +244,79 @@ pub fn cta_button(p: Palette) -> impl Fn(&Theme, button::Status) -> button::Styl
     }
 }
 
+pub fn pill_cta_button(p: Palette) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let bg = match status {
+            button::Status::Hovered | button::Status::Pressed => p.accent_hover,
+            button::Status::Disabled => p.surface,
+            button::Status::Active => p.accent,
+        };
+        let text = if matches!(status, button::Status::Disabled) {
+            p.text_muted
+        } else {
+            Color::WHITE
+        };
+
+        button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: text,
+            border: Border {
+                radius: 999.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
+pub fn floating_toast(p: Palette) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(p.surface_elevated)),
+        border: Border {
+            color: p.border,
+            width: 1.0,
+            radius: 12.0.into(),
+        },
+        shadow: Shadow {
+            color: rgba(0x00, 0x00, 0x00, 0.45),
+            offset: Vector::new(0.0, 8.0),
+            blur_radius: 22.0,
+        },
+        text_color: Some(p.text_primary),
+        ..Default::default()
+    }
+}
+
+pub fn checkbox_box(p: Palette, checked: bool) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(if checked { p.accent } else { p.bg })),
+        border: Border {
+            color: if checked { p.accent } else { p.border },
+            width: 1.5,
+            radius: 5.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+pub fn skeleton_block(p: Palette, alpha: f32, radius: f32) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color {
+            a: alpha,
+            ..p.surface_elevated
+        })),
+        border: Border {
+            radius: radius.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 pub fn option_pill(p: Palette, selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_theme, status| {
         let bg = if selected {
-            p.surface_elevated
+            p.accent_tint
         } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
             Color {
                 a: 0.6,
@@ -262,7 +334,11 @@ pub fn option_pill(p: Palette, selected: bool) -> impl Fn(&Theme, button::Status
                 p.text_muted
             },
             border: Border {
-                color: if selected { p.border } else { p.border_subtle },
+                color: if selected {
+                    p.accent_border
+                } else {
+                    p.border_subtle
+                },
                 width: 1.0,
                 radius: 7.0.into(),
             },
@@ -277,7 +353,7 @@ pub fn segment_button(
 ) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_theme, status| {
         let bg = if selected {
-            Some(Background::Color(p.surface_elevated))
+            Some(Background::Color(p.accent_tint))
         } else if matches!(status, button::Status::Hovered) {
             Some(Background::Color(Color {
                 a: 0.45,
@@ -296,7 +372,7 @@ pub fn segment_button(
             },
             border: Border {
                 color: if selected {
-                    p.border
+                    p.accent_border
                 } else {
                     Color::TRANSPARENT
                 },

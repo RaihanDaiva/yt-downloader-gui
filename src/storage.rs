@@ -26,13 +26,21 @@ impl fmt::Display for AppTheme {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
     pub theme: AppTheme,
     pub default_output_dir: PathBuf,
+    #[serde(default)]
+    pub output_dir_customized: bool,
     pub max_concurrent_downloads: usize,
     pub rate_limit: String,
+    #[serde(default = "default_true")]
+    pub desktop_notifications: bool,
 }
 
 impl Default for AppSettings {
@@ -40,8 +48,10 @@ impl Default for AppSettings {
         Self {
             theme: AppTheme::Dark,
             default_output_dir: default_downloads_dir(),
+            output_dir_customized: false,
             max_concurrent_downloads: 3,
             rate_limit: String::new(),
+            desktop_notifications: true,
         }
     }
 }
@@ -133,7 +143,10 @@ pub fn remove_history_thumbnail(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
 
-pub fn default_downloads_dir() -> PathBuf {
+const APP_DOWNLOADS_SUBDIR: &str = "AVGet";
+const LEGACY_APP_DOWNLOADS_SUBDIR: &str = "YouTube Downloader";
+
+fn legacy_downloads_dir() -> PathBuf {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
     if let Some(h) = home {
         let base = PathBuf::from(h);
@@ -144,6 +157,27 @@ pub fn default_downloads_dir() -> PathBuf {
         return base;
     }
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+pub fn default_downloads_dir() -> PathBuf {
+    legacy_downloads_dir().join(APP_DOWNLOADS_SUBDIR)
+}
+
+fn normalize_loaded_settings(
+    mut settings: AppSettings,
+    legacy_default: &Path,
+    app_default: &Path,
+) -> AppSettings {
+    settings.max_concurrent_downloads = settings.max_concurrent_downloads.clamp(1, 5);
+    let legacy_named_default = legacy_default.join(LEGACY_APP_DOWNLOADS_SUBDIR);
+    if settings.default_output_dir.as_os_str().is_empty()
+        || (!settings.output_dir_customized
+            && (settings.default_output_dir == legacy_default
+                || settings.default_output_dir == legacy_named_default))
+    {
+        settings.default_output_dir = app_default.to_path_buf();
+    }
+    settings
 }
 
 pub fn validate_rate_limit(raw: &str) -> Result<Option<String>, String> {
@@ -197,12 +231,10 @@ pub fn load_settings() -> AppSettings {
     let Some(dir) = app_data_dir() else {
         return AppSettings::default();
     };
-    let mut settings: AppSettings = load_json_from(&dir.join("settings.json")).unwrap_or_default();
-    settings.max_concurrent_downloads = settings.max_concurrent_downloads.clamp(1, 5);
-    if settings.default_output_dir.as_os_str().is_empty() {
-        settings.default_output_dir = default_downloads_dir();
-    }
-    settings
+    let settings: AppSettings = load_json_from(&dir.join("settings.json")).unwrap_or_default();
+    let legacy = legacy_downloads_dir();
+    let app_default = legacy.join(APP_DOWNLOADS_SUBDIR);
+    normalize_loaded_settings(settings, &legacy, &app_default)
 }
 
 pub fn save_settings(settings: &AppSettings) {
@@ -328,8 +360,10 @@ mod tests {
         let settings = AppSettings {
             theme: AppTheme::Light,
             default_output_dir: PathBuf::from("/tmp/out"),
+            output_dir_customized: true,
             max_concurrent_downloads: 4,
             rate_limit: "5M".to_string(),
+            desktop_notifications: false,
         };
         let settings_path = dir.join("settings.json");
         save_json_to(&settings_path, &settings).unwrap();
@@ -365,5 +399,32 @@ mod tests {
         assert_eq!(format_relative_timestamp(now - 7200, now), "2h ago");
         assert_eq!(format_relative_timestamp(now - 90_000, now), "Yesterday");
         assert_eq!(format_relative_timestamp(now - 3 * 86_400, now), "Dec 18");
+    }
+
+    #[test]
+    fn migrates_legacy_default_dir_unless_user_customized() {
+        let legacy = PathBuf::from("/home/user/Downloads");
+        let app_default = legacy.join(APP_DOWNLOADS_SUBDIR);
+
+        let old_default = AppSettings {
+            default_output_dir: legacy.clone(),
+            output_dir_customized: false,
+            ..AppSettings::default()
+        };
+        let migrated = normalize_loaded_settings(old_default, &legacy, &app_default);
+        assert_eq!(migrated.default_output_dir, app_default);
+
+        let explicit = AppSettings {
+            default_output_dir: legacy.clone(),
+            output_dir_customized: true,
+            ..AppSettings::default()
+        };
+        let preserved = normalize_loaded_settings(explicit, &legacy, &app_default);
+        assert_eq!(preserved.default_output_dir, legacy);
+
+        assert_eq!(
+            default_downloads_dir().file_name().and_then(|n| n.to_str()),
+            Some(APP_DOWNLOADS_SUBDIR)
+        );
     }
 }
