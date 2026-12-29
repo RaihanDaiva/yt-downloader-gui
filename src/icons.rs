@@ -1,5 +1,6 @@
 use iced::widget::svg;
 use iced::{Color, Length};
+use std::sync::OnceLock;
 
 const BRAND_SVG: &[u8] = include_bytes!("../assets/icon.svg");
 
@@ -85,6 +86,34 @@ const RETRY_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
   <path d="M20 12A8 8 0 1 1 17.7 6.3L20 8.5M20 4.5V8.5H16" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"##;
 
+const CHECK_SVG: &[u8] =
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="M5 12.5L9.5 17L19 7.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>"##;
+
+const PLAYLIST_SVG: &[u8] =
+    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="M4 6H16M4 11H16M4 16H11" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round"/>
+  <path d="M15.5 14.5L20 17L15.5 19.5V14.5Z" stroke="#FFFFFF" stroke-width="1.7" stroke-linejoin="round"/>
+</svg>"##;
+
+const SPINNER_FRAMES: usize = 24;
+
+fn build_spinner_frames(ring_hex: &str, arc_hex: &str) -> Vec<svg::Handle> {
+    (0..SPINNER_FRAMES)
+        .map(|i| {
+            let deg = i * (360 / SPINNER_FRAMES);
+            let doc = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <circle cx="32" cy="32" r="26" stroke="{ring_hex}" stroke-width="4.2"/>
+  <path d="M 17.09 10.70 A 26 26 0 0 1 46.91 10.70" stroke="{arc_hex}" stroke-width="4.5" stroke-linecap="round" transform="rotate({deg} 32 32)"/>
+</svg>"##
+            );
+            svg::Handle::from_memory(doc.into_bytes())
+        })
+        .collect()
+}
+
 fn tinted(bytes: &'static [u8], size: f32, color: Color) -> svg::Svg<'static> {
     svg(svg::Handle::from_memory(bytes))
         .width(Length::Fixed(size))
@@ -167,4 +196,28 @@ pub fn info(size: f32, color: Color) -> svg::Svg<'static> {
 
 pub fn retry(size: f32, color: Color) -> svg::Svg<'static> {
     tinted(RETRY_SVG, size, color)
+}
+
+pub fn check(size: f32, color: Color) -> svg::Svg<'static> {
+    tinted(CHECK_SVG, size, color)
+}
+
+pub fn playlist(size: f32, color: Color) -> svg::Svg<'static> {
+    tinted(PLAYLIST_SVG, size, color)
+}
+
+pub fn spinner(size: f32, frame: u32, is_dark: bool) -> svg::Svg<'static> {
+    static DARK_FRAMES: OnceLock<Vec<svg::Handle>> = OnceLock::new();
+    static LIGHT_FRAMES: OnceLock<Vec<svg::Handle>> = OnceLock::new();
+
+    let frames = if is_dark {
+        DARK_FRAMES.get_or_init(|| build_spinner_frames("#2A2D34", "#E54852"))
+    } else {
+        LIGHT_FRAMES.get_or_init(|| build_spinner_frames("#D5D9E0", "#C92A35"))
+    };
+
+    let idx = (frame as usize) % frames.len();
+    svg(frames[idx].clone())
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
 }
